@@ -35,7 +35,7 @@ def main():
     if not a.skip_install:
         run(PY, "-m", "pip", "install", "-q", "-r", ROOT / "backend" / "requirements.txt",
             "osmnx", "ultralytics", "opencv-python", "playwright", "imageio-ffmpeg")
-        run(PY, "-m", "pip", "install", "-q", "git+https://github.com/ultralytics/CLIP.git")
+        run(PY, "-m", "pip", "install", "-q", "https://github.com/ultralytics/CLIP/archive/refs/heads/main.zip")   # no git needed
         run(PY, "-m", "playwright", "install", "chromium")
 
     graph = ROOT / "backend" / "data" / "real_road.graphml"

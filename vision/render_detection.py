@@ -5,7 +5,7 @@ Runs YOLO on a road video, draws the boxes (clean, Apple-style labels), and save
   backend/najda/static/media/camera_meta.json  the real detections + best key frame, used to trigger NAJDA
 
     pip install ultralytics opencv-python
-    pip install git+https://github.com/ultralytics/CLIP.git      # for the open-vocabulary model (default)
+    pip install https://github.com/ultralytics/CLIP/archive/refs/heads/main.zip   # for the open-vocabulary model (default)
     python vision/render_detection.py --video fire.mp4
 
 Default model: YOLO-World (open vocabulary): it finds "fire", "smoke", "truck", "car" with no training.
