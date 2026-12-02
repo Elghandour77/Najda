@@ -1,0 +1,12 @@
+fastapi>=0.115
+uvicorn[standard]>=0.30
+pydantic>=2.7
+networkx>=3.2
+shapely>=2.0
+langgraph>=0.2
+anthropic>=0.40
+httpx>=0.27
+# optional: real OpenStreetMap roads (scripts/fetch_graph.py)
+# osmnx>=1.9
+# dev
+pytest>=8

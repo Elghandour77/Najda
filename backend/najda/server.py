@@ -1,0 +1,242 @@
+"""NAJDA API + WebSocket server.
+
+    uvicorn najda.server:app --host 0.0.0.0 --port 8000
+
+WebSocket  /ws?role=dashboard                  all events (sim.tick 5 Hz, thoughts, incident, alerts)
+           /ws?role=vehicle&vehicle_id=phone-1  only alerts for that car (the driver app)
+REST       see docs/CONTRACT.md
+"""
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+from contextlib import asynccontextmanager
+
+from fastapi import FastAPI, WebSocket, WebSocketDisconnect
+from fastapi.middleware.cors import CORSMiddleware
+from pydantic import BaseModel
+
+from . import roads
+from .config import load
+from .models import DetectionIn
+from .orchestrator import Orchestrator
+from .sim import Simulation
+
+log = logging.getLogger("najda.server")
+logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(message)s")
+
+
+class Hub:
+    def __init__(self):
+        self.dashboards: set[WebSocket] = set()
+        self.vehicles: dict[str, set[WebSocket]] = {}
+
+    async def _send(self, ws: WebSocket, msg: dict) -> bool:
+        try:
+            await ws.send_text(json.dumps(msg, ensure_ascii=False))
+            return True
+        except Exception:
+            return False
+
+    async def publish(self, msg: dict) -> None:
+        dead = [ws for ws in list(self.dashboards) if not await self._send(ws, msg)]
+        for ws in dead:
+            self.dashboards.discard(ws)
+
+    async def to_vehicle(self, vehicle_id: str, msg: dict) -> None:
+        for ws in list(self.vehicles.get(vehicle_id, ())):
+            if not await self._send(ws, msg):
+                self.vehicles[vehicle_id].discard(ws)
+
+
+class World:
+    """Everything that is reset together."""
+
+    def __init__(self, hub: Hub):
+        self.cfg = load()
+        self.hub = hub
+        self.build()
+
+    def build(self):
+        self.sim = Simulation(roads.get_graph(self.cfg.graph_path), self.cfg)
+        self.orch = Orchestrator(self.sim, self.hub, self.cfg, live_wind=False)
+        self.speed = 1.0
+
+
+hub = Hub()
+world = World(hub)
+
+
+async def sim_loop():
+    dt = 1.0 / world.cfg.tick_hz
+    since_tick, since_bcast = 0.0, 0.0
+    while True:
+        await asyncio.sleep(dt)
+        step = dt * world.speed
+        world.sim.step(step)
+        since_tick += step
+        since_bcast += dt
+        if since_tick >= 1.0:
+            since_tick = 0.0
+            try:
+                await world.orch.tick()
+            except Exception:
+                log.exception("tick failed")
+        if since_bcast >= 1.0 / world.cfg.broadcast_hz:
+            since_bcast = 0.0
+            await hub.publish({"type": "sim.tick", "t": round(world.sim.t, 1),
+                               "network_down": world.orch.network_down,
+                               "vehicles": world.sim.snapshot()})
+
+
+@asynccontextmanager
+async def lifespan(_: FastAPI):
+    task = asyncio.create_task(sim_loop())
+    yield
+    task.cancel()
+
+
+app = FastAPI(title="NAJDA", lifespan=lifespan)
+app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
+
+
+def _run(coro):
+    """Agent pipelines may call the LLM; never block the HTTP response on them."""
+    def done(f: asyncio.Task):
+        if not f.cancelled() and f.exception():
+            log.error("background task failed: %r", f.exception())
+    asyncio.create_task(coro).add_done_callback(done)
+
+
+# ----------------------------------------------------------------------- REST
+@app.get("/api/health")
+def health():
+    return {"ok": True, "llm": world.orch.llm.online, "graph": world.sim.G.graph.get("name")}
+
+
+@app.get("/api/map")
+def map_data():
+    """Static layers for the dashboard: roads, stations, hospitals, exits, cameras."""
+    G = world.sim.G
+    edges, seen = [], set()
+    for u, v, d in G.edges(data=True):
+        if (v, u) in seen:
+            continue
+        seen.add((u, v))
+        edges.append({"coords": roads.route_coords(G, [u, v]), "name": d.get("name", ""),
+                      "closed": d.get("closed", False)})
+    places = world.sim.places
+
+    def pt(node, name, kind):
+        n = G.nodes[node]
+        return {"name": name, "kind": kind, "lon": n["x"], "lat": n["y"]}
+    pois = [pt(s["node"], name, "station") for name, s in places["stations"].items()]
+    pois += [pt(n, name, "hospital") for name, n in places["hospitals"].items()]
+    pois += [pt(n, name, "exit") for name, n in places["exits"].items()]
+    sc = places["scenario"]
+    pois.append(pt(sc["incident_node"], sc["camera_id"], "camera"))
+    return {"edges": edges, "pois": pois, "center": [world.sim.proj.lon0, world.sim.proj.lat0],
+            "assumptions": {"baseline_report_delay_s": world.cfg.baseline_report_delay_s,
+                            "congestion_factor": world.cfg.congestion_factor,
+                            "corridor_factor": world.cfg.corridor_factor}}
+
+
+@app.get("/api/state")
+def state():
+    o = world.orch
+    return {"t": world.sim.t, "network_down": o.network_down,
+            "incident": o.incident.model_dump(mode="json") if o.incident else None,
+            "thoughts": [t.model_dump(mode="json") for t in o.thoughts[-200:]],
+            "alerts": [a.model_dump(mode="json") for a in o.alerts[-200:]]}
+
+
+@app.post("/api/scenario/trigger")
+async def trigger():
+    _run(world.orch.on_detection(world.orch.scripted_detection()))
+    return {"ok": True}
+
+
+@app.post("/api/detections")
+async def detections(det: DetectionIn):
+    """Called by vision/run_camera.py when YOLO sees fire/smoke/crash."""
+    _run(world.orch.on_detection(det))
+    return {"ok": True}
+
+
+@app.post("/api/operator/approve")
+async def approve():
+    await world.orch.approve()
+    return {"ok": True}
+
+
+class LatLon(BaseModel):
+    lat: float
+    lon: float
+
+
+@app.post("/api/operator/close_road")
+async def close_road(p: LatLon):
+    await world.orch.close_road(p.lat, p.lon)
+    return {"ok": True}
+
+
+class Flag(BaseModel):
+    down: bool
+
+
+@app.post("/api/operator/network")
+async def network(f: Flag):
+    await world.orch.set_network(f.down)
+    return {"ok": True}
+
+
+class Speed(BaseModel):
+    speed: float
+
+
+@app.post("/api/sim/speed")
+def speed(s: Speed):
+    world.speed = max(0.25, min(s.speed, 8.0))
+    return {"speed": world.speed}
+
+
+@app.post("/api/reset")
+async def reset():
+    world.build()
+    await hub.publish({"type": "reset"})
+    return {"ok": True}
+
+
+# ------------------------------------------------------------------ WebSocket
+@app.websocket("/ws")
+async def ws(websocket: WebSocket, role: str = "dashboard", vehicle_id: str | None = None):
+    await websocket.accept()
+    if role == "vehicle" and vehicle_id:
+        hub.vehicles.setdefault(vehicle_id, set()).add(websocket)
+        await websocket.send_text(json.dumps({"type": "hello", "vehicle_id": vehicle_id}))
+    else:
+        hub.dashboards.add(websocket)
+        await websocket.send_text(json.dumps({"type": "hello", "state": state()}, ensure_ascii=False))
+    try:
+        while True:
+            raw = await websocket.receive_text()       # optional commands over the socket
+            try:
+                msg = json.loads(raw)
+            except ValueError:
+                continue
+            kind = msg.get("type")
+            if kind == "operator.approve":
+                await world.orch.approve()
+            elif kind == "operator.close_road":
+                await world.orch.close_road(msg["lat"], msg["lon"])
+            elif kind == "operator.network":
+                await world.orch.set_network(bool(msg.get("down")))
+            elif kind == "scenario.trigger":
+                _run(world.orch.on_detection(world.orch.scripted_detection()))
+    except WebSocketDisconnect:
+        pass
+    finally:
+        hub.dashboards.discard(websocket)
+        if vehicle_id:
+            hub.vehicles.get(vehicle_id, set()).discard(websocket)
