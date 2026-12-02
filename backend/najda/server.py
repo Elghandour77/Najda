@@ -22,6 +22,7 @@ from pydantic import BaseModel
 from . import roads
 from .config import load
 from .models import DetectionIn
+from .live import LiveIncidentIn, LiveRegistry, Position
 from .orchestrator import Orchestrator
 from .sim import Simulation
 
@@ -68,6 +69,7 @@ class World:
 
 hub = Hub()
 world = World(hub)
+live = LiveRegistry()
 
 
 async def sim_loop():
@@ -126,6 +128,43 @@ app.mount("/static", StaticFiles(directory=Path(__file__).parent / "static"), na
 def driver_page():
     """The driver 'app': open http://<laptop-ip>:8000/driver on any phone on the same Wi-Fi."""
     return FileResponse(Path(__file__).parent / "static" / "driver.html")
+
+
+@app.get("/cairo")
+def cairo_page():
+    """Public driver app on the real map: search, best route, and routes that avoid live incidents."""
+    return FileResponse(Path(__file__).parent / "static" / "cairo.html")
+
+
+# ------------------------------------------------------------- live (real map)
+@app.get("/api/live/incidents")
+def live_incidents():
+    return [i.model_dump(mode="json") for i in live.incidents.values()]
+
+
+@app.post("/api/live/incidents")
+async def live_add(p: LiveIncidentIn):
+    inc = live.add(p)
+    await hub.publish({"type": "live.incident", "incident": inc.model_dump(mode="json")})
+    return inc.model_dump(mode="json")
+
+
+@app.delete("/api/live/incidents")
+async def live_clear():
+    live.clear()
+    await hub.publish({"type": "live.cleared"})
+    return {"ok": True}
+
+
+@app.post("/api/live/position")
+def live_position(p: Position):
+    live.report(p)
+    return {"ok": True}
+
+
+@app.get("/api/live/positions")
+def live_positions():
+    return [p.model_dump(mode="json") for p in live.active_positions()]
 
 
 @app.get("/api/health")

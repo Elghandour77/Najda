@@ -17,6 +17,14 @@ Try **⛔ قفل طريق** (then click a road on the ambulance's way) and **�
 
 **Phones:** same Wi-Fi as the laptop, open `http://<laptop-ip>:8000/driver`, pick phone-1 or phone-2, tap ابدأ القيادة. The phone speaks the alerts.
 
+**Cairo mode (real map):** open `http://<laptop-ip>:8000/cairo`. Search a destination anywhere in Egypt, get the fastest
+route (OpenStreetMap + OSRM), and NAJDA re-routes you around any live incident zone with a voice alert.
+- No GPS? Tap the map to set your position, or switch on **قيادة تجريبية** to drive along the route on screen.
+- **اعمل حادثة تجريبية على طريقي** drops a tanker fire 1.2 km ahead of you to show the re-route.
+- Phone GPS only works over https. For a real drive: `npx localtunnel --port 8000` (or `cloudflared tunnel --url http://localhost:8000`)
+  and open the https link + `/cairo` on the phone.
+- Operators can add live incidents: `POST /api/live/incidents {"lat":..,"lon":..}`.
+
 Headless (no browser): `cd backend && python -m najda.runner --close-road`
 Tests: `cd backend && python -m pytest`
 
@@ -28,7 +36,8 @@ Tests: `cd backend && python -m pytest`
 | `backend/najda/sim.py`, `roads.py` | traffic simulation and road graph (synthetic or OpenStreetMap) | Simulation |
 | `backend/najda/server.py` | FastAPI REST + WebSocket | Integration |
 | `dashboard/` | React + MapLibre operations room | Frontend |
-| `backend/najda/static/driver.html` | driver page: open `http://<laptop-ip>:8000/driver` on any phone | Mobile |
+| `backend/najda/static/driver.html` | driver page in the simulation: `/driver` | Mobile |
+| `backend/najda/static/cairo.html`, `live.py` | public app on the real Cairo map: search, routing, avoids live incidents: `/cairo` | Mobile |
 | `firmware/` | ESP32 beacon (ambulance) + car unit that beeps offline | Hardware |
 | `vision/` | YOLO camera runner + precision/recall evaluation | Vision |
 | `docs/` | contract, architecture, team tasks, demo script | Everyone |

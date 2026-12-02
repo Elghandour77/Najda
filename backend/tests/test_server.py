@@ -27,3 +27,14 @@ def test_driver_page_and_vehicle_socket():
         assert r.status_code == 200 and "نجدة" in r.text
         with c.websocket_connect("/ws?role=vehicle&vehicle_id=phone-1") as ws:
             assert ws.receive_json() == {"type": "hello", "vehicle_id": "phone-1"}
+
+
+def test_live_incidents_on_real_map():
+    with TestClient(app) as c:
+        c.delete("/api/live/incidents")
+        r = c.post("/api/live/incidents", json={"lat": 30.0444, "lon": 31.2357}).json()
+        assert r["radius_m"] == 800 and r["severity"] == 5 and len(r["zone"]) > 20
+        assert len(c.get("/api/live/incidents").json()) == 1
+        assert c.post("/api/live/position", json={"id": "me", "lat": 30.05, "lon": 31.24}).json()["ok"]
+        assert c.get("/api/live/positions").json()[0]["id"] == "me"
+        assert c.delete("/api/live/incidents").json()["ok"]

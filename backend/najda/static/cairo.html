@@ -1,0 +1,499 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#000000">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<title>نجدة · القاهرة</title>
+<link rel="stylesheet" href="/static/vendor/maplibre-gl.css">
+<style>
+  :root {
+    --red: #FF453A; --orange: #FF9F0A; --green: #30D158; --blue: #0A84FF; --yellow: #FFD60A; --gray: #8E8E93;
+    --label: #fff; --label2: rgba(235,235,245,.62); --label3: rgba(235,235,245,.32);
+    --fill: rgba(120,120,128,.24); --sep: rgba(84,84,88,.55); --material: rgba(28,28,30,.74);
+    --spring: cubic-bezier(.32,.72,0,1);
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Tahoma, system-ui, sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; height: 100%; background: #000; color: var(--label); overflow: hidden; }
+  button, input { font: inherit; color: inherit; border: 0; background: none; }
+  button { cursor: pointer; }
+  .num { font-variant-numeric: tabular-nums; }
+  #map { position: absolute; inset: 0; }
+  .maplibregl-ctrl-attrib { background: rgba(0,0,0,.35) !important; font-size: 9px; }
+  .maplibregl-ctrl-attrib, .maplibregl-ctrl-attrib a { color: var(--label3) !important; }
+  .glass { background: var(--material); -webkit-backdrop-filter: blur(30px) saturate(180%); backdrop-filter: blur(30px) saturate(180%);
+    border: .5px solid rgba(255,255,255,.1); box-shadow: 0 1px 0 rgba(255,255,255,.06) inset, 0 16px 44px rgba(0,0,0,.45); }
+  .hide { display: none !important; }
+
+  /* search */
+  .search { position: absolute; z-index: 6; top: calc(env(safe-area-inset-top) + 10px); left: 10px; right: 10px; border-radius: 18px; overflow: hidden;
+    transition: transform .55s var(--spring), opacity .3s; }
+  .search.away { transform: translateY(-140%); opacity: 0; pointer-events: none; }
+  .sbar { display: flex; align-items: center; gap: 10px; height: 52px; padding: 0 16px; }
+  .sbar svg { width: 18px; height: 18px; flex: none; opacity: .6; }
+  .sbar input { flex: 1; height: 100%; font-size: 17px; outline: none; }
+  .sbar input::placeholder { color: var(--label3); }
+  .results { max-height: 46vh; overflow-y: auto; border-top: .5px solid var(--sep); }
+  .res { display: flex; gap: 12px; align-items: center; width: 100%; padding: 12px 16px; text-align: start; }
+  .res + .res { border-top: .5px solid var(--sep); }
+  .res .pin { width: 30px; height: 30px; border-radius: 50%; background: var(--red); display: grid; place-items: center; flex: none; }
+  .res .pin svg { width: 15px; height: 15px; }
+  .res b { display: block; font-size: 16px; font-weight: 600; }
+  .res span { display: block; font-size: 13px; color: var(--label2); margin-top: 1px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 78vw; }
+  .res:active { background: var(--fill); }
+
+  /* maneuver card */
+  .maneuver { position: absolute; z-index: 5; top: calc(env(safe-area-inset-top) + 10px); left: 10px; right: 10px;
+    display: flex; align-items: center; gap: 14px; padding: 14px 16px; border-radius: 22px;
+    transform: translateY(-140%); transition: transform .6s var(--spring), background .4s; }
+  .maneuver.on { transform: none; }
+  .maneuver.warn { background: rgba(120, 20, 14, .85); }
+  .mv-icon { width: 54px; height: 54px; flex: none; display: grid; place-items: center; }
+  .mv-icon svg { width: 46px; height: 46px; transition: transform .4s var(--spring); }
+  .mv-dist { font-size: 30px; font-weight: 700; letter-spacing: -0.02em; line-height: 1.05; }
+  .mv-road { font-size: 17px; font-weight: 600; color: var(--label2); margin-top: 2px; }
+
+  .toast { position: absolute; z-index: 8; top: calc(env(safe-area-inset-top) + 112px); left: 50%; transform: translate(-50%, -12px);
+    max-width: 92vw; padding: 10px 16px; border-radius: 999px; font-size: 14px; font-weight: 700; color: #000; background: var(--yellow);
+    opacity: 0; pointer-events: none; transition: opacity .3s, transform .5s var(--spring); text-align: center; }
+  .toast.on { opacity: 1; transform: translate(-50%, 0); }
+
+  /* bottom sheet */
+  .sheet { position: absolute; z-index: 6; left: 8px; right: 8px; bottom: calc(env(safe-area-inset-bottom) + 8px); border-radius: 28px; padding: 8px 18px 16px; }
+  .grabber { width: 36px; height: 5px; border-radius: 3px; background: rgba(235,235,245,.3); margin: 0 auto 10px; }
+  .eyebrow { font-size: 12px; font-weight: 600; color: var(--label2); letter-spacing: .04em; }
+  h1 { margin: 2px 0 0; font-size: 34px; font-weight: 800; letter-spacing: -0.02em; line-height: 1.1; color: var(--red); }
+  .lead { margin: 6px 0 0; font-size: 15px; line-height: 1.5; color: var(--label2); }
+  .trip { display: grid; grid-template-columns: repeat(3, 1fr); text-align: center; }
+  .trip b { display: block; font-size: 26px; font-weight: 700; letter-spacing: -0.02em; line-height: 1.1; }
+  .trip span { font-size: 13px; color: var(--label2); }
+  .trip .eta b { color: var(--green); }
+  .safe { display: flex; align-items: center; gap: 8px; margin-top: 12px; padding: 10px 12px; border-radius: 14px; font-size: 14px; font-weight: 600;
+    background: rgba(48,209,88,.14); color: var(--green); }
+  .safe.bad { background: rgba(255,69,58,.16); color: var(--red); }
+  .safe svg { width: 18px; height: 18px; flex: none; }
+  .actions { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 14px; }
+  .btn { height: 50px; border-radius: 15px; background: var(--fill); font-size: 16px; font-weight: 700; transition: transform .12s ease-out; }
+  .btn:active { transform: scale(.97); }
+  .btn.primary { background: var(--blue); }
+  .btn.danger { background: rgba(255,69,58,.2); color: var(--red); }
+  .row { display: flex; align-items: center; justify-content: space-between; margin-top: 12px; padding-top: 12px; border-top: .5px solid var(--sep); font-size: 14px; color: var(--label2); }
+  .switch { position: relative; width: 51px; height: 31px; border-radius: 999px; background: var(--fill); transition: background .25s; flex: none; }
+  .switch::after { content: ""; position: absolute; top: 2px; inset-inline-end: 2px; width: 27px; height: 27px; border-radius: 50%; background: #fff;
+    box-shadow: 0 3px 8px rgba(0,0,0,.3); transition: inset-inline-end .35s var(--spring); }
+  .switch.on { background: var(--green); }
+  .switch.on::after { inset-inline-end: 22px; }
+  .linkbtn { color: var(--blue); font-size: 14px; font-weight: 600; }
+
+  /* puck */
+  .puck { width: 46px; height: 46px; border-radius: 50%; display: grid; place-items: center;
+    background: radial-gradient(circle, rgba(10,132,255,.35), rgba(10,132,255,0) 70%); }
+  .puck i { width: 22px; height: 22px; border-radius: 50%; background: var(--blue); border: 3px solid #fff; box-shadow: 0 2px 10px rgba(0,0,0,.5); position: relative; }
+  .puck i::after { content: ""; position: absolute; left: 50%; top: -11px; transform: translateX(-50%); border: 6px solid transparent; border-bottom: 9px solid #fff; }
+  .dest { width: 34px; height: 34px; border-radius: 50% 50% 50% 0; transform: rotate(-45deg); background: var(--red); border: 3px solid #fff; box-shadow: 0 4px 12px rgba(0,0,0,.5); }
+
+  /* full-screen hazard alert */
+  .alert { position: fixed; inset: 0; z-index: 50; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 22px;
+    padding: 32px 28px; text-align: center; visibility: hidden; opacity: 0; transform: scale(1.04);
+    background: radial-gradient(120% 80% at 50% 30%, rgba(255,106,96,.97), rgba(196,35,26,.97) 55%, rgba(74,9,5,.97));
+    transition: opacity .35s var(--spring), transform .5s var(--spring), visibility 0s .35s; }
+  .alert.show { visibility: visible; opacity: 1; transform: none; transition: opacity .25s var(--spring), transform .5s var(--spring); }
+  .badge { width: 132px; height: 132px; border-radius: 50%; display: grid; place-items: center; background: rgba(255,255,255,.18);
+    box-shadow: inset 0 1px 0 rgba(255,255,255,.35), 0 20px 60px rgba(0,0,0,.25); }
+  .badge svg { width: 70px; height: 70px; }
+  .alert.show .badge { animation: pop .6s var(--spring); }
+  @keyframes pop { from { transform: scale(.7); } to { transform: none; } }
+  .msg { font-size: 30px; font-weight: 800; line-height: 1.35; max-width: 520px; text-wrap: balance; }
+  .sub { font-size: 16px; font-weight: 600; opacity: .9; }
+  @media (prefers-reduced-motion: reduce) {
+    .alert, .alert.show, .maneuver, .search, .toast { transition: opacity .2s ease !important; transform: none !important; }
+    .alert.show .badge { animation: none; }
+  }
+</style>
+</head>
+<body>
+<div id="map"></div>
+
+<div class="search glass" id="search">
+  <div class="sbar">
+    <svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L20 20"/></svg>
+    <input id="q" type="search" placeholder="رايح فين؟" autocomplete="off" enterkeyhint="search">
+  </div>
+  <div class="results hide" id="results"></div>
+</div>
+
+<div class="maneuver glass" id="mv">
+  <div class="mv-icon" id="mvIcon"></div>
+  <div><div class="mv-dist num" id="mvDist">—</div><div class="mv-road" id="mvRoad">—</div></div>
+</div>
+<div class="toast" id="toast"></div>
+
+<section class="sheet glass" id="sheet">
+  <div class="grabber"></div>
+  <div id="intro">
+    <div class="eyebrow">NAJDA · CAIRO</div>
+    <h1>نجدة</h1>
+    <p class="lead" id="introLead">اكتب رايح فين، ونجدة تختارلك أسرع طريق، وتبعدك عن أي حادثة أو حريقة في السكة.</p>
+  </div>
+  <div id="tripBox" class="hide">
+    <div class="trip">
+      <div class="eta"><b class="num" id="eta">—</b><span>وقت الوصول</span></div>
+      <div><b class="num" id="mins">—</b><span>دقيقة</span></div>
+      <div><b class="num" id="km">—</b><span>كم</span></div>
+    </div>
+    <div class="safe" id="safe"></div>
+    <div class="actions">
+      <button class="btn primary" id="go">ابدأ</button>
+      <button class="btn" id="cancel">إلغاء</button>
+    </div>
+  </div>
+  <div class="row">
+    <span>قيادة تجريبية على الخريطة</span>
+    <button class="switch" id="virt" aria-label="قيادة تجريبية"></button>
+  </div>
+  <div class="row">
+    <button class="linkbtn" id="demoInc">اعمل حادثة تجريبية على طريقي</button>
+    <span class="num" id="incCount"></span>
+  </div>
+</section>
+
+<section class="alert" id="alert" aria-live="assertive">
+  <div class="badge"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3.5L2.5 20h19z"/><path d="M12 10v4.5"/><circle cx="12" cy="17.3" r=".6" fill="#fff"/></svg></div>
+  <div class="msg" id="aMsg"></div>
+  <div class="sub" id="aSub"></div>
+</section>
+
+<script src="/static/vendor/maplibre-gl.js"></script>
+<script>
+/* ================================================================ setup */
+const $ = id => document.getElementById(id);
+const OSRM = 'https://router.project-osrm.org';                 // free public router, covers Egypt
+const NOMINATIM = 'https://nominatim.openstreetmap.org/search';
+const CAIRO = [31.2357, 30.0444];                               // Tahrir Square
+const C = { red: '#FF453A', blue: '#0A84FF', green: '#30D158' };
+const R = 6371000, rad = d => d * Math.PI / 180;
+const dist = (a, b) => { const dLat = rad(b[1] - a[1]), dLon = rad(b[0] - a[0]);
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(rad(a[1])) * Math.cos(rad(b[1])) * Math.sin(dLon / 2) ** 2; return 2 * R * Math.asin(Math.sqrt(h)); };
+const bearing = (a, b) => { const y = Math.sin(rad(b[0] - a[0])) * Math.cos(rad(b[1]));
+  const x = Math.cos(rad(a[1])) * Math.sin(rad(b[1])) - Math.sin(rad(a[1])) * Math.cos(rad(b[1])) * Math.cos(rad(b[0] - a[0]));
+  return (Math.atan2(y, x) * 180 / Math.PI + 360) % 360; };
+const inPoly = (p, ring) => { let inside = false;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const [xi, yi] = ring[i], [xj, yj] = ring[j];
+    if ((yi > p[1]) !== (yj > p[1]) && p[0] < (xj - xi) * (p[1] - yi) / (yj - yi) + xi) inside = !inside; }
+  return inside; };
+const fc = f => ({ type: 'FeatureCollection', features: f });
+const line = (c, props = {}) => ({ type: 'Feature', properties: props, geometry: { type: 'LineString', coordinates: c } });
+const fmtDist = m => m >= 1000 ? (m / 1000).toLocaleString('en-US', { maximumFractionDigits: 1 }) + ' كم'
+                               : Math.max(10, Math.round(m / 10) * 10).toLocaleString('en-US') + ' م';
+const deviceId = localStorage.getItem('najda-dev') || (() => { const v = 'cairo-' + Math.random().toString(36).slice(2, 7); localStorage.setItem('najda-dev', v); return v; })();
+
+const S = { me: null, heading: 0, dest: null, destName: '', route: null, alts: [], step: 0, spokenFar: -1,
+            nav: false, incidents: [], virtual: false, vIdx: 0, vOffset: 0, lastPlan: 0, gps: false };
+
+/* ================================================================ map */
+const map = new maplibregl.Map({
+  container: 'map', center: CAIRO, zoom: 11.5, attributionControl: { compact: true },
+  style: { version: 8,
+    sources: { base: { type: 'raster', tileSize: 256,
+      tiles: ['a', 'b', 'c', 'd'].map(s => `https://${s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}@2x.png`),
+      attribution: '© OpenStreetMap contributors © CARTO' } },
+    layers: [{ id: 'bg', type: 'background', paint: { 'background-color': '#0b0c10' } },
+             { id: 'base', type: 'raster', source: 'base' }] },
+});
+let puck, destMarker, mapReady = false;
+map.on('load', () => {
+  map.addSource('zones', { type: 'geojson', data: fc([]) });
+  map.addLayer({ id: 'zones', type: 'fill', source: 'zones', paint: { 'fill-color': C.red, 'fill-opacity': .2 } });
+  map.addLayer({ id: 'zones-line', type: 'line', source: 'zones', paint: { 'line-color': C.red, 'line-width': 1.5 } });
+  map.addSource('alts', { type: 'geojson', data: fc([]) });
+  map.addLayer({ id: 'alts', type: 'line', source: 'alts', layout: { 'line-cap': 'round', 'line-join': 'round' },
+    paint: { 'line-color': ['case', ['get', 'blocked'], 'rgba(255,69,58,.55)', 'rgba(142,142,147,.6)'], 'line-width': 6 } });
+  map.addSource('route', { type: 'geojson', data: fc([]) });
+  map.addLayer({ id: 'route-case', type: 'line', source: 'route', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#0a3d7a', 'line-width': 12 } });
+  map.addLayer({ id: 'route', type: 'line', source: 'route', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': C.blue, 'line-width': 7 } });
+  const el = document.createElement('div'); el.className = 'puck'; el.innerHTML = '<i></i>';
+  puck = new maplibregl.Marker({ element: el, rotationAlignment: 'map' }).setLngLat(CAIRO);
+  const d = document.createElement('div'); d.className = 'dest';
+  destMarker = new maplibregl.Marker({ element: d, anchor: 'bottom' });
+  mapReady = true;
+  drawIncidents();
+});
+map.on('click', e => {             // no GPS? tap the map to set where you are
+  if (!S.gps && !S.nav && !S.virtual) { setMe([e.lngLat.lng, e.lngLat.lat]); toast('اتحدد مكانك. اكتب رايح فين.'); }
+});
+
+/* ================================================================ position */
+function setMe(p, heading) {
+  S.me = p;
+  if (heading != null) S.heading = heading;
+  if (mapReady) puck.setLngLat(p).setRotation(S.heading).addTo(map);
+  if (S.nav) follow();
+  if (S.route) progress();
+}
+function follow() { map.easeTo({ center: S.me, bearing: S.heading, pitch: 55, zoom: 16.4, duration: 450, easing: t => t }); }
+
+if ('geolocation' in navigator) {
+  navigator.geolocation.watchPosition(pos => {
+    if (S.virtual) return;
+    S.gps = true;
+    const p = [pos.coords.longitude, pos.coords.latitude];
+    const h = pos.coords.heading != null && !isNaN(pos.coords.heading) ? pos.coords.heading : (S.me ? bearing(S.me, p) : 0);
+    const first = !S.me;
+    setMe(p, h);
+    if (first && !S.nav) map.flyTo({ center: p, zoom: 14.5 });
+  }, err => {
+    $('introLead').textContent = location.protocol !== 'https:' && location.hostname !== 'localhost'
+      ? 'الـGPS محتاج رابط https. اضغط على الخريطة تحدد مكانك، أو شغّل القيادة التجريبية.'
+      : 'مقدرناش نوصل لمكانك. اضغط على الخريطة تحدد مكانك.';
+  }, { enableHighAccuracy: true, maximumAge: 2000, timeout: 15000 });
+}
+setInterval(() => { if (S.me) fetch('/api/live/position', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+  body: JSON.stringify({ id: deviceId, lon: S.me[0], lat: S.me[1], heading: S.heading }) }).catch(() => {}); }, 5000);
+
+/* ================================================================ search */
+let qTimer;
+$('q').addEventListener('input', () => { clearTimeout(qTimer); qTimer = setTimeout(search, 350); });
+$('q').addEventListener('keydown', e => { if (e.key === 'Enter') { clearTimeout(qTimer); search(); } });
+async function search() {
+  const q = $('q').value.trim();
+  if (q.length < 2) { $('results').classList.add('hide'); return; }
+  const near = S.me || CAIRO;
+  const url = `${NOMINATIM}?format=jsonv2&limit=6&countrycodes=eg&accept-language=ar&q=${encodeURIComponent(q)}` +
+              `&viewbox=${near[0] - .35},${near[1] + .3},${near[0] + .35},${near[1] - .3}`;
+  try {
+    const rs = await fetch(url, { headers: { 'Accept': 'application/json' } }).then(r => r.json());
+    $('results').innerHTML = rs.map((r, i) => {
+      const parts = r.display_name.split('،').length > 1 ? r.display_name.split('،') : r.display_name.split(',');
+      return `<button class="res" data-i="${i}"><span class="pin"><svg viewBox="0 0 24 24" fill="#fff"><circle cx="12" cy="10" r="4"/></svg></span>
+              <div><b>${parts[0].trim()}</b><span>${parts.slice(1, 4).join('،').trim()}</span></div></button>`;
+    }).join('') || '<div class="res"><div><b>مفيش نتايج</b><span>جرّب اسم تاني</span></div></div>';
+    $('results').classList.remove('hide');
+    $('results').querySelectorAll('.res[data-i]').forEach(b => b.onclick = () => {
+      const r = rs[+b.dataset.i];
+      chooseDest([+r.lon, +r.lat], b.querySelector('b').textContent);
+    });
+  } catch (e) { toast('البحث محتاج نت'); }
+}
+function chooseDest(p, name) {
+  S.dest = p; S.destName = name;
+  $('q').value = name; $('results').classList.add('hide'); $('q').blur();
+  destMarker.setLngLat(p).addTo(map);
+  if (!S.me) { setMe(CAIRO); toast('هنبدأ من التحرير لحد ما نعرف مكانك'); }
+  plan('new');
+}
+
+/* ================================================================ routing (OSRM) */
+async function osrm(points, alternatives) {
+  const path = points.map(p => p.map(v => v.toFixed(6)).join(',')).join(';');
+  const url = `${OSRM}/route/v1/driving/${path}?overview=full&geometries=geojson&steps=true&alternatives=${alternatives ? 3 : 'false'}`;
+  const j = await fetch(url).then(r => r.json());
+  if (j.code !== 'Ok') throw new Error(j.code);
+  return j.routes;
+}
+const blockers = r => S.incidents.filter(i => r.geometry.coordinates.some(c => inPoly(c, i.zone)));
+
+// The NAJDA rule for the public: the fastest route that does not enter any hazard zone.
+async function plan(reason) {
+  if (!S.me || !S.dest) return;
+  S.lastPlan = Date.now();
+  let routes;
+  try { routes = await osrm([S.me, S.dest], true); }
+  catch (e) { toast('حساب الطريق محتاج نت'); return; }
+  routes.sort((a, b) => a.duration - b.duration);
+  let best = routes.find(r => blockers(r).length === 0);
+  if (!best) {                                     // every option crosses danger: try detours around it
+    const hits = blockers(routes[0]);
+    const tries = [];
+    for (const inc of hits) {
+      const b = bearing(S.me, S.dest), d = inc.radius_m * 1.9;
+      for (const side of [90, -90]) {
+        const a = rad(b + side), lat = inc.lat + (d * Math.cos(a)) / 111320,
+              lon = inc.lon + (d * Math.sin(a)) / (111320 * Math.cos(rad(inc.lat)));
+        tries.push(osrm([S.me, [lon, lat], S.dest], false).then(rs => rs[0]).catch(() => null));
+      }
+    }
+    const detours = (await Promise.all(tries)).filter(r => r && blockers(r).length === 0).sort((a, b) => a.duration - b.duration);
+    best = detours[0];
+    routes = routes.concat(detours);
+  }
+  const fastest = routes[0];
+  const unsafe = !best;
+  best = best || fastest;
+  const prevBlocked = S.route && blockers(S.route).length > 0;
+  S.route = best; S.step = 1; S.spokenFar = -1; S.vIdx = 0; S.vOffset = 0;
+  S.alts = routes.filter(r => r !== best);
+
+  map.getSource('route').setData(fc([line(best.geometry.coordinates)]));
+  map.getSource('alts').setData(fc(S.alts.map(r => line(r.geometry.coordinates, { blocked: blockers(r).length > 0 }))));
+  showTrip(best, unsafe, fastest !== best && blockers(fastest).length > 0);
+  if (!S.nav) {
+    const c = best.geometry.coordinates, bb = c.reduce((a, p) => [Math.min(a[0], p[0]), Math.min(a[1], p[1]), Math.max(a[2], p[0]), Math.max(a[3], p[1])], [180, 90, -180, -90]);
+    map.fitBounds([[bb[0], bb[1]], [bb[2], bb[3]]], { padding: { top: 110, bottom: 300, left: 40, right: 40 }, duration: 700 });
+  }
+  if (reason === 'hazard' || (reason === 'offroute' && prevBlocked)) {
+    toast(unsafe ? 'كل الطرق بتعدّي على الخطر. خلي بالك.' : 'مسار جديد بعيد عن الخطر');
+    if (S.nav) speak(unsafe ? 'تنبيه: الطريق بيعدّي جنب حادثة. هدّي السرعة.' : 'اخترتلك طريق تاني بعيد عن الحادثة.');
+  }
+  progress();
+}
+
+function showTrip(r, unsafe, avoided) {
+  $('intro').classList.add('hide'); $('tripBox').classList.remove('hide');
+  const s = $('safe');
+  s.className = 'safe' + (unsafe ? ' bad' : '');
+  s.innerHTML = (unsafe
+    ? '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 3.5L2.5 20h19z"/><path d="M12 10v4.5"/></svg>الطريق بيعدّي على منطقة خطر'
+    : '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l7.5 3v5.5c0 4.6-3.2 8.1-7.5 9.5-4.3-1.4-7.5-4.9-7.5-9.5V6z"/><path d="M8.5 12l2.5 2.5 4.5-5"/></svg>'
+      + (avoided ? 'أسرع طريق آمن · بعيد عن الحادثة' : 'أسرع طريق · مفيش حوادث في السكة'));
+}
+
+/* ================================================================ turn-by-turn */
+const DIR = { 'left': 'شمال', 'right': 'يمين', 'slight left': 'خفيف شمال', 'slight right': 'خفيف يمين',
+              'sharp left': 'شمال حاد', 'sharp right': 'يمين حاد', 'straight': 'دُغري', 'uturn': 'يو-تيرن' };
+const ANGLE = { 'straight': 0, 'slight right': 45, 'right': 90, 'sharp right': 135, 'uturn': 180, 'slight left': -45, 'left': -90, 'sharp left': -135 };
+function instruction(step) {
+  const m = step.maneuver, mod = m.modifier, dir = DIR[mod] || '', on = step.name ? ` على ${step.name}` : '';
+  switch (m.type) {
+    case 'arrive': return 'وصلت ' + (S.destName ? 'لـ' + S.destName : '');
+    case 'depart': return 'اتحرك' + on;
+    case 'turn': case 'end of road': return mod === 'uturn' ? 'اعمل يو-تيرن' : `لف ${dir}${on}`;
+    case 'roundabout': case 'rotary': case 'roundabout turn': return `في الدوران اطلع من المخرج ${m.exit || ''}`.trim();
+    case 'on ramp': return `خد المطلع ${dir}${on}`;
+    case 'off ramp': return `خد المخرج ${dir}${on}`;
+    case 'fork': return `خليك ${dir} عند التفريعة${on}`;
+    case 'merge': return `ادخل ${dir}${on}`;
+    default: return mod && mod !== 'straight' ? `خليك ${dir}${on}` : `كمّل${on || ' دُغري'}`;
+  }
+}
+function arrowSvg(step) {
+  if (step.maneuver.type === 'arrive') return '<svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 21V4"/><path d="M6 4h11l-2.5 4L17 12H6"/></svg>';
+  if (/roundabout|rotary/.test(step.maneuver.type)) return '<svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round"><circle cx="12" cy="13" r="4.5"/><path d="M12 21v-3.5M12 8.5V3M9 6l3-3 3 3"/></svg>';
+  const a = ANGLE[step.maneuver.modifier] ?? 0;
+  return `<svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" style="transform:rotate(${a}deg)"><path d="M12 20V5"/><path d="M6.5 10.5L12 5l5.5 5.5"/></svg>`;
+}
+
+function nearestIndex(coords, p) { let bi = 0, bd = Infinity; coords.forEach((c, i) => { const d = dist(c, p); if (d < bd) { bd = d; bi = i; } }); return [bi, bd]; }
+
+function progress() {
+  const r = S.route; if (!r || !S.me) return;
+  const coords = r.geometry.coordinates, steps = r.legs.flatMap(l => l.steps);
+  const [ni, nd] = nearestIndex(coords, S.me);
+  let remaining = dist(S.me, coords[Math.min(ni + 1, coords.length - 1)]);
+  for (let i = ni + 1; i < coords.length - 1; i++) remaining += dist(coords[i], coords[i + 1]);
+  const remainingS = r.duration * (remaining / Math.max(r.distance, 1));
+  $('eta').textContent = new Date(Date.now() + remainingS * 1000).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+  $('mins').textContent = Math.max(1, Math.round(remainingS / 60)).toLocaleString('en-US');
+  $('km').textContent = (remaining / 1000).toLocaleString('en-US', { maximumFractionDigits: 1 });
+
+  if (!S.nav) return;
+  while (S.step < steps.length - 1 && dist(S.me, steps[S.step].maneuver.location) < 25) { S.step++; }
+  const st = steps[Math.min(S.step, steps.length - 1)];
+  const toNext = dist(S.me, st.maneuver.location);
+  const text = instruction(st);
+  $('mv').className = 'maneuver glass on' + (blockers(r).length ? ' warn' : '');
+  $('mvIcon').innerHTML = arrowSvg(st);
+  $('mvDist').textContent = fmtDist(toNext);
+  $('mvRoad').textContent = text;
+  if (S.spokenFar !== S.step && toNext < 400) { S.spokenFar = S.step; speak(st.maneuver.type === 'arrive' ? text : `بعد ${fmtDist(toNext)}، ${text}`); }
+  if (st.maneuver.type === 'arrive' && toNext < 20) endNav(true);
+
+  // drifted off the route? plan again (not more than every 8 s)
+  if (nd > 60 && Date.now() - S.lastPlan > 8000 && !S.virtual) plan('offroute');
+}
+
+/* ================================================================ live incidents from NAJDA */
+function drawIncidents() {
+  if (!mapReady) return;
+  map.getSource('zones').setData(fc(S.incidents.map(i => ({ type: 'Feature', properties: {}, geometry: { type: 'Polygon', coordinates: [i.zone] } }))));
+  $('incCount').textContent = S.incidents.length ? `${S.incidents.length} حادثة على الخريطة` : '';
+}
+async function pollIncidents() {
+  try {
+    const list = await fetch('/api/live/incidents').then(r => r.json());
+    const fresh = list.filter(i => !S.incidents.some(o => o.id === i.id));
+    S.incidents = list; drawIncidents();
+    if (fresh.length && S.route && blockers(S.route).length) {
+      const inc = fresh[0], d = S.me ? dist(S.me, [inc.lon, inc.lat]) : 0;
+      alertHazard(`حريقة على طريقك قدامك بـ${fmtDist(d)}`, 'بختارلك طريق تاني بعيد عن الخطر…');
+      plan('hazard');
+    } else if (fresh.length && S.me && dist(S.me, [fresh[0].lon, fresh[0].lat]) < 3000) {
+      toast('فيه حادثة قريبة منك، بس مش على طريقك');
+    }
+  } catch (e) {}
+}
+setInterval(pollIncidents, 3000); pollIncidents();
+
+$('demoInc').onclick = async () => {
+  if (!S.route || !S.me) { toast('اختار مكان رايحله الأول'); return; }
+  // put a tanker fire ~1.2 km ahead of you on your route
+  const c = S.route.geometry.coordinates; let [i] = nearestIndex(c, S.me), acc = 0;
+  while (i < c.length - 1 && acc < 1200) { acc += dist(c[i], c[i + 1]); i++; }
+  const p = c[Math.min(i, c.length - 1)];
+  await fetch('/api/live/incidents', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ lat: p[1], lon: p[0], hazard_type: 'fuel_tanker_fire', note: 'demo' }) });
+  pollIncidents();
+};
+
+/* ================================================================ virtual drive (for demos and the video) */
+let vTimer;
+$('virt').onclick = () => {
+  S.virtual = !S.virtual; $('virt').classList.toggle('on', S.virtual);
+  clearInterval(vTimer);
+  if (!S.virtual) return;
+  if (!S.me) setMe(CAIRO);
+  vTimer = setInterval(() => {
+    if (!S.nav || !S.route) return;
+    const c = S.route.geometry.coordinates;
+    if (!S.vIdx) [S.vIdx] = nearestIndex(c, S.me);
+    let step = 16 * 0.25 * 2;                         // ~115 km/h on screen: brisk enough for a video
+    while (step > 0 && S.vIdx < c.length - 1) {
+      const seg = dist(c[S.vIdx], c[S.vIdx + 1]), left = seg - S.vOffset;
+      if (step < left) { S.vOffset += step; step = 0; } else { step -= left; S.vIdx++; S.vOffset = 0; }
+    }
+    const a = c[S.vIdx], b = c[Math.min(S.vIdx + 1, c.length - 1)], seg = dist(a, b) || 1, f = S.vOffset / seg;
+    setMe([a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f], bearing(a, b));
+  }, 250);
+};
+
+/* ================================================================ start / stop */
+$('go').onclick = async () => {
+  S.nav = true;
+  speak('يلا بينا. ' + (S.destName ? 'رايحين ' + S.destName : ''));   // first tap also unlocks the voice
+  try { await navigator.wakeLock.request('screen'); } catch (e) {}
+  $('search').classList.add('away'); $('go').textContent = 'شغّال'; $('go').disabled = true;
+  S.step = 1; S.spokenFar = -1;
+  follow(); progress();
+};
+$('cancel').onclick = () => endNav(false);
+function endNav(arrived) {
+  S.nav = false; S.route = null;
+  map.getSource('route').setData(fc([])); map.getSource('alts').setData(fc([]));
+  $('mv').className = 'maneuver glass'; $('search').classList.remove('away');
+  $('go').textContent = 'ابدأ'; $('go').disabled = false;
+  $('tripBox').classList.add('hide'); $('intro').classList.remove('hide');
+  destMarker.remove(); $('q').value = '';
+  map.easeTo({ pitch: 0, bearing: 0, zoom: 13.5, duration: 600 });
+  if (arrived) { speak('وصلت. حمد الله عالسلامة.'); toast('وصلت بالسلامة'); }
+}
+
+/* ================================================================ feedback */
+let toastT, alertT, voice = null;
+function toast(t) { $('toast').textContent = t; $('toast').classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => $('toast').classList.remove('on'), 4200); }
+function alertHazard(msg, sub) {
+  $('aMsg').textContent = msg; $('aSub').textContent = sub; $('alert').classList.add('show');
+  if (navigator.vibrate) navigator.vibrate([280, 110, 280]);
+  speak(msg + '. ' + sub.replace('…', ''));
+  clearTimeout(alertT); alertT = setTimeout(() => $('alert').classList.remove('show'), 4500);
+}
+$('alert').onclick = () => $('alert').classList.remove('show');
+function pickVoice() { const vs = speechSynthesis.getVoices(); voice = vs.find(v => v.lang === 'ar-EG') || vs.find(v => v.lang && v.lang.startsWith('ar')) || null; }
+speechSynthesis.onvoiceschanged = pickVoice; pickVoice();
+function speak(t) { try { speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(t); u.lang = voice ? voice.lang : 'ar-EG'; if (voice) u.voice = voice; u.rate = .95; speechSynthesis.speak(u); } catch (e) {} }
+</script>
+</body>
+</html>

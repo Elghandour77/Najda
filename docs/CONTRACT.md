@@ -27,6 +27,9 @@ Clients may send `{"type":"operator.approve"}`, `{"type":"operator.close_road","
 | POST | /api/operator/network | `{down}` |
 | POST | /api/sim/speed | `{speed}` 0.25–8 |
 | POST | /api/reset | – |
+| GET / POST / DELETE | /api/live/incidents | POST `{lat, lon, hazard_type?}` → incident with `zone` ring (real map) |
+| POST | /api/live/position | `{id, lat, lon, heading?}` from phones in Cairo mode |
+| GET | /api/live/positions | phones seen in the last 60 s |
 
 ## Incident status flow
 `detected → verified → triaged → awaiting_approval → dispatched → on_scene` (or `verified → false_alarm`).
