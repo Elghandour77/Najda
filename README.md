@@ -15,6 +15,8 @@ Needs Python 3.11+ and Node 18+.
 Open http://localhost:5173 → **▶ تشغيل السيناريو** → **✓ موافقة على الإرسال** → watch.
 Try **⛔ قفل طريق** (then click a road on the ambulance's way) and **📡 قطع الشبكة**.
 
+**Phones:** same Wi-Fi as the laptop, open `http://<laptop-ip>:8000/driver`, pick phone-1 or phone-2, tap ابدأ القيادة. The phone speaks the alerts.
+
 Headless (no browser): `cd backend && python -m najda.runner --close-road`
 Tests: `cd backend && python -m pytest`
 
@@ -26,8 +28,8 @@ Tests: `cd backend && python -m pytest`
 | `backend/najda/sim.py`, `roads.py` | traffic simulation and road graph (synthetic or OpenStreetMap) | Simulation |
 | `backend/najda/server.py` | FastAPI REST + WebSocket | Integration |
 | `dashboard/` | React + MapLibre operations room | Frontend |
-| `driver_app/` | Flutter app: spoken alerts, BLE fallback | Mobile |
-| `firmware/` | ESP32 BLE beacon | Hardware |
+| `backend/najda/static/driver.html` | driver page: open `http://<laptop-ip>:8000/driver` on any phone | Mobile |
+| `firmware/` | ESP32 beacon (ambulance) + car unit that beeps offline | Hardware |
 | `vision/` | YOLO camera runner + precision/recall evaluation | Vision |
 | `docs/` | contract, architecture, team tasks, demo script | Everyone |
 

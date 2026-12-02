@@ -6,4 +6,5 @@ if not exist dashboard\node_modules (cd dashboard && call npm install && cd ..)
 start "NAJDA backend" cmd /k "cd backend && python -m uvicorn najda.server:app --host 0.0.0.0 --port 8000"
 timeout /t 3 >nul
 echo Dashboard: http://localhost:5173
+echo Phones: http://YOUR-LAPTOP-IP:8000/driver   (ipconfig shows the IP)
 cd dashboard && npx vite --host

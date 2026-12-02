@@ -11,6 +11,6 @@ trap "kill $API" EXIT
 sleep 2
 echo ""
 echo "  Dashboard:  http://localhost:5173"
-echo "  Phones:     ws://$(hostname -I 2>/dev/null | awk '{print $1}'):8000  (vehicle id phone-1 / phone-2)"
+echo "  Phones:     http://$(hostname -I 2>/dev/null | awk '{print $1}'):8000/driver"
 echo ""
 cd dashboard && npx vite --host

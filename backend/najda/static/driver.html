@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b0d12">
+<title>نجدة · السواق</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: #0b0d12; color: #eef0f4; font-family: system-ui, "Segoe UI", Tahoma, sans-serif; }
+  .home { display: flex; flex-direction: column; height: 100%; padding: 28px 22px; gap: 14px; }
+  .logo { font-size: 52px; font-weight: 900; color: #ff3b1f; line-height: 1; }
+  .sub { color: #9aa1b1; font-size: 17px; line-height: 1.6; }
+  .status { display: flex; align-items: center; gap: 10px; font-size: 17px; margin-top: 10px; }
+  .dot { width: 12px; height: 12px; border-radius: 50%; background: #ef4444; }
+  .dot.on { background: #22c55e; box-shadow: 0 0 0 6px #22c55e22; }
+  .spacer { flex: 1; }
+  label { font-size: 14px; color: #9aa1b1; }
+  select, button { width: 100%; font-size: 20px; padding: 16px; border-radius: 14px; border: 1px solid #2a3040; background: #151922; color: #fff; font-family: inherit; }
+  button.go { background: #ff3b1f; border: 0; font-weight: 800; }
+  button.test { background: transparent; font-size: 16px; padding: 10px; }
+  .alert { position: fixed; inset: 0; display: none; flex-direction: column; align-items: center; justify-content: center; padding: 28px; text-align: center; gap: 22px; }
+  .alert.show { display: flex; animation: flash .5s ease-out; }
+  .alert .icon { font-size: 120px; line-height: 1; }
+  .alert .txt { font-size: 34px; font-weight: 900; line-height: 1.45; }
+  .alert .ch { font-size: 15px; opacity: .8; }
+  .yield_right { background: #16a34a; } .evacuate { background: #d97706; } .hazard_ahead { background: #dc2626; }
+  @keyframes flash { from { transform: scale(1.06); opacity: .4; } to { transform: none; opacity: 1; } }
+</style>
+</head>
+<body>
+<div class="home">
+  <div class="logo">نجدة</div>
+  <div class="sub">سوق وانت مطمّن. هننبّهك بالصوت لو فيه إسعاف وراك أو خطر قدامك.</div>
+  <div class="status"><span class="dot" id="dot"></span><span id="st">مش متصل</span></div>
+  <div class="spacer"></div>
+  <label for="vid">العربية في المحاكاة</label>
+  <select id="vid"><option>phone-1</option><option>phone-2</option></select>
+  <button class="go" id="go">ابدأ القيادة</button>
+  <button class="test" id="test">تجربة الصوت</button>
+</div>
+<div class="alert" id="alert"><div class="icon" id="icon"></div><div class="txt" id="txt"></div><div class="ch" id="ch"></div></div>
+<script>
+const $ = id => document.getElementById(id);
+const ICON = { yield_right: '➡️', evacuate: '↗️', hazard_ahead: '⚠️' };
+let ws, retry, hideT, voice = null, wake = null;
+
+const params = new URLSearchParams(location.search);
+if (params.get('vid')) $('vid').value = params.get('vid');
+
+function pickVoice() {
+  const vs = speechSynthesis.getVoices();
+  voice = vs.find(v => v.lang === 'ar-EG') || vs.find(v => v.lang.startsWith('ar')) || null;
+}
+speechSynthesis.onvoiceschanged = pickVoice; pickVoice();
+
+function speak(text) {
+  speechSynthesis.cancel();
+  const u = new SpeechSynthesisUtterance(text);
+  u.lang = voice ? voice.lang : 'ar-EG'; if (voice) u.voice = voice; u.rate = 0.95;
+  speechSynthesis.speak(u);
+}
+
+function show(kind, text, channel) {
+  const el = $('alert');
+  el.className = 'alert show ' + kind;
+  $('icon').textContent = ICON[kind] || '⚠️';
+  $('txt').textContent = text;
+  $('ch').textContent = channel === 'ble' ? 'وصل بالبلوتوث من غير نت' : 'نجدة';
+  if (navigator.vibrate) navigator.vibrate([300, 120, 300]);
+  speak(text);
+  clearTimeout(hideT); hideT = setTimeout(() => el.className = 'alert', 12000);
+}
+$('alert').onclick = () => $('alert').className = 'alert';
+
+function setStatus(on) {
+  $('dot').classList.toggle('on', on);
+  $('st').textContent = on ? 'متصل · ' + $('vid').value : 'بيحاول يتصل…';
+}
+
+function connect() {
+  clearTimeout(retry);
+  if (ws) ws.close();
+  const proto = location.protocol === 'https:' ? 'wss' : 'ws';
+  ws = new WebSocket(`${proto}://${location.host}/ws?role=vehicle&vehicle_id=${encodeURIComponent($('vid').value)}`);
+  ws.onopen = () => setStatus(true);
+  ws.onclose = () => { setStatus(false); retry = setTimeout(connect, 2000); };
+  ws.onmessage = e => {
+    const m = JSON.parse(e.data);
+    if (m.type === 'alert') show(m.alert.kind, m.alert.text_ar, m.alert.channel);
+  };
+}
+
+$('go').onclick = async () => {
+  speak('نجدة شغالة. قود بأمان.');          // a tap is needed before the browser lets the page talk
+  try { wake = await navigator.wakeLock.request('screen'); } catch (e) {}
+  $('go').textContent = 'شغالة ✓';
+  connect();
+};
+$('test').onclick = () => show('yield_right', 'تجربة: عربية إسعاف جاية وراك على بعد 300 متر. افسح يمين.', 'network');
+$('vid').onchange = () => { if (ws) connect(); };
+</script>
+</body>
+</html>

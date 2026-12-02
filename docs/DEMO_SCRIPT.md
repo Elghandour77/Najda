@@ -11,7 +11,7 @@ Record the dashboard full-screen at 1920×1080. Sim speed 1×. Voice-over in Egy
 | 1:20–1:45 | Units move, cars turn green, alerts list fills | "دلوقتي كل ثانية: وكيل الممر بيقول للعربيات اللي قدام الإسعاف: افسح يمين. ووكيل الإخلاء بيطلّع اللي داخلين على الخطر من أقرب مخرج." |
 | 1:45–1:55 | Cut to a phone (or the alerts feed): "اطلع من مخرج 3" + voice | (let the phone's voice play) |
 | 1:55–2:10 | Click **⛔ قفل طريق**, click the ambulance's road. Route redraws | "طريق اتقفل؟ الوكلاء بيعيدوا التخطيط في ثانية." |
-| 2:10–2:22 | Click **📡 قطع الشبكة**. "BLE" tags appear | "النت وقع؟ الإسعاف نفسه بيبعت التحذير بالبلوتوث للعربيات اللي جنبه." |
+| 2:10–2:22 | Click **📡 قطع الشبكة**. "BLE" tags appear (or film the car-unit ESP32 beeping as the model ambulance passes) | "النت وقع؟ الإسعاف نفسه بيبعت التحذير بالبلوتوث للعربيات اللي جنبه." |
 | 2:22–2:35 | Zoom on metrics: 5.7 → 1.7 min, −70% | "في المحاكاة: أول إسعاف بيوصل في أقل من دقيقتين بدل ست دقايق." |
 | 2:35–2:50 | Architecture image | "مبني بـLangGraph وYOLO وClaude وخرايط OpenStreetMap. ومن غير تعرّف على وشوش أو أرقام عربيات." |
 | 2:50–3:00 | Logo + "Team PixelByte · New Mansoura University" | "نجدة. عشان الدقيقة بتفرق." |

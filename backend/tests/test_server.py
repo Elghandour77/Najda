@@ -19,3 +19,11 @@ def test_api_and_ws_smoke():
                     break
             assert {"sim.tick", "agent.thought", "incident.update"} <= seen
         assert c.post("/api/reset").json()["ok"]
+
+
+def test_driver_page_and_vehicle_socket():
+    with TestClient(app) as c:
+        r = c.get("/driver")
+        assert r.status_code == 200 and "نجدة" in r.text
+        with c.websocket_connect("/ws?role=vehicle&vehicle_id=phone-1") as ws:
+            assert ws.receive_json() == {"type": "hello", "vehicle_id": "phone-1"}

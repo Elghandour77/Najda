@@ -15,6 +15,8 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse
+from pathlib import Path
 from pydantic import BaseModel
 
 from . import roads
@@ -110,6 +112,12 @@ def _run(coro):
 
 
 # ----------------------------------------------------------------------- REST
+@app.get("/driver")
+def driver_page():
+    """The driver 'app': open http://<laptop-ip>:8000/driver on any phone on the same Wi-Fi."""
+    return FileResponse(Path(__file__).parent / "static" / "driver.html")
+
+
 @app.get("/api/health")
 def health():
     return {"ok": True, "llm": world.orch.llm.online, "graph": world.sim.G.graph.get("name")}

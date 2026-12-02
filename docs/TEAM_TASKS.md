@@ -14,4 +14,4 @@ Already done: backend agents + simulation + dashboard + 10 tests, proposal, endo
 | Abdelrahman Elghandour | Claude key on, real OSM graph of a ring-road section, rehearsal | full scenario runs on real roads |
 | Youssef Radwan | YOLO fire/smoke weights + 30 eval clips, `vision/eval.py` table | precision/recall table in slides |
 | Abdelrahman Shoman | Agent quality: Arabic wording, triage rules, evaluation of re-planning | 5 scenarios pass end to end |
-| Ahmed Fayed | Flutter app on 2 phones, ESP32 beacon on a model ambulance | phone speaks with Wi-Fi off |
+| Ahmed Fayed | Driver page on 2 phones, ESP32 beacon + car unit on a model ambulance | car unit beeps with the network down |
