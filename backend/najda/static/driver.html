@@ -3,102 +3,284 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#0b0d12">
-<title>نجدة · السواق</title>
+<meta name="theme-color" content="#000000">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<title>نجدة</title>
+<link rel="stylesheet" href="/static/vendor/maplibre-gl.css">
 <style>
-  * { box-sizing: border-box; }
-  html, body { margin: 0; height: 100%; background: #0b0d12; color: #eef0f4; font-family: system-ui, "Segoe UI", Tahoma, sans-serif; }
-  .home { display: flex; flex-direction: column; height: 100%; padding: 28px 22px; gap: 14px; }
-  .logo { font-size: 52px; font-weight: 900; color: #ff3b1f; line-height: 1; }
-  .sub { color: #9aa1b1; font-size: 17px; line-height: 1.6; }
-  .status { display: flex; align-items: center; gap: 10px; font-size: 17px; margin-top: 10px; }
-  .dot { width: 12px; height: 12px; border-radius: 50%; background: #ef4444; }
-  .dot.on { background: #22c55e; box-shadow: 0 0 0 6px #22c55e22; }
-  .spacer { flex: 1; }
-  label { font-size: 14px; color: #9aa1b1; }
-  select, button { width: 100%; font-size: 20px; padding: 16px; border-radius: 14px; border: 1px solid #2a3040; background: #151922; color: #fff; font-family: inherit; }
-  button.go { background: #ff3b1f; border: 0; font-weight: 800; }
-  button.test { background: transparent; font-size: 16px; padding: 10px; }
-  .alert { position: fixed; inset: 0; display: none; flex-direction: column; align-items: center; justify-content: center; padding: 28px; text-align: center; gap: 22px; }
-  .alert.show { display: flex; animation: flash .5s ease-out; }
-  .alert .icon { font-size: 120px; line-height: 1; }
-  .alert .txt { font-size: 34px; font-weight: 900; line-height: 1.45; }
-  .alert .ch { font-size: 15px; opacity: .8; }
-  .yield_right { background: #16a34a; } .evacuate { background: #d97706; } .hazard_ahead { background: #dc2626; }
-  @keyframes flash { from { transform: scale(1.06); opacity: .4; } to { transform: none; opacity: 1; } }
+  :root {
+    --red: #FF453A; --orange: #FF9F0A; --green: #30D158; --blue: #0A84FF; --purple: #BF5AF2; --yellow: #FFD60A;
+    --label: #fff; --label2: rgba(235,235,245,.62); --label3: rgba(235,235,245,.32);
+    --fill: rgba(120,120,128,.24); --sep: rgba(84,84,88,.55);
+    --material: rgba(28,28,30,.72);
+    --spring: cubic-bezier(.32,.72,0,1);
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Tahoma, system-ui, sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; height: 100%; background: #000; color: var(--label); overflow: hidden; }
+  button { font: inherit; color: inherit; border: 0; background: none; cursor: pointer; }
+  .num { font-variant-numeric: tabular-nums; }
+  #map { position: absolute; inset: 0; }
+  .maplibregl-ctrl-attrib { background: rgba(0,0,0,.35) !important; font-size: 9px; }
+  .maplibregl-ctrl-attrib, .maplibregl-ctrl-attrib a { color: var(--label3) !important; }
+  .glass { background: var(--material); -webkit-backdrop-filter: blur(30px) saturate(180%); backdrop-filter: blur(30px) saturate(180%);
+    border: .5px solid rgba(255,255,255,.1); box-shadow: 0 1px 0 rgba(255,255,255,.06) inset, 0 16px 44px rgba(0,0,0,.45); }
+
+  /* maneuver card (Apple Maps style) */
+  .maneuver { position: absolute; z-index: 5; top: calc(env(safe-area-inset-top) + 10px); left: 10px; right: 10px;
+    display: flex; align-items: center; gap: 14px; padding: 14px 16px; border-radius: 22px;
+    transform: translateY(-140%); transition: transform .6s var(--spring), background .4s; }
+  .maneuver.on { transform: none; }
+  .maneuver.exit { background: rgba(10, 92, 40, .82); }
+  .mv-icon { width: 54px; height: 54px; flex: none; display: grid; place-items: center; }
+  .mv-icon svg { width: 46px; height: 46px; }
+  .mv-dist { font-size: 30px; font-weight: 700; letter-spacing: -0.02em; line-height: 1.05; }
+  .mv-road { font-size: 17px; font-weight: 600; color: var(--label2); margin-top: 2px; }
+  .maneuver.exit .mv-road { color: #fff; }
+
+  .reroute { position: absolute; z-index: 5; top: calc(env(safe-area-inset-top) + 112px); left: 50%; transform: translate(-50%, -12px);
+    padding: 9px 16px; border-radius: 999px; font-size: 14px; font-weight: 700; color: #000; background: var(--yellow);
+    opacity: 0; transition: opacity .3s, transform .5s var(--spring); white-space: nowrap; }
+  .reroute.on { opacity: 1; transform: translate(-50%, 0); }
+
+  /* bottom sheet */
+  .sheet { position: absolute; z-index: 6; left: 8px; right: 8px; bottom: calc(env(safe-area-inset-bottom) + 8px);
+    border-radius: 28px; padding: 8px 18px 16px; }
+  .grabber { width: 36px; height: 5px; border-radius: 3px; background: rgba(235,235,245,.3); margin: 0 auto 10px; }
+  .trip { display: grid; grid-template-columns: repeat(3, 1fr); text-align: center; }
+  .trip b { display: block; font-size: 26px; font-weight: 700; letter-spacing: -0.02em; line-height: 1.1; }
+  .trip span { font-size: 13px; color: var(--label2); }
+  .trip .eta b { color: var(--green); }
+  .meta { display: flex; align-items: center; justify-content: space-between; margin-top: 14px; padding-top: 12px;
+    border-top: .5px solid var(--sep); font-size: 14px; color: var(--label2); }
+  .conn { display: flex; align-items: center; gap: 8px; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--label3); }
+  .dot.on { background: var(--green); box-shadow: 0 0 0 4px rgba(48,209,88,.2); }
+  .pill { direction: ltr; font: 600 13px ui-monospace, "SF Mono", Menlo, monospace; background: var(--fill); padding: 4px 10px; border-radius: 999px; color: var(--label); }
+
+  /* welcome sheet */
+  .welcome { position: absolute; z-index: 7; left: 8px; right: 8px; bottom: calc(env(safe-area-inset-bottom) + 8px);
+    border-radius: 30px; padding: 10px 20px 18px; transition: transform .6s var(--spring), opacity .4s; }
+  .welcome.gone { transform: translateY(115%); opacity: 0; pointer-events: none; }
+  .eyebrow { font-size: 12px; font-weight: 600; color: var(--label2); letter-spacing: .04em; }
+  h1 { margin: 2px 0 0; font-size: 40px; font-weight: 800; letter-spacing: -0.02em; line-height: 1.1; color: var(--red); }
+  .lead { margin: 8px 0 0; font-size: 16px; line-height: 1.5; color: var(--label2); }
+  .label { margin: 18px 4px 8px; font-size: 13px; color: var(--label2); }
+  .seg { position: relative; display: grid; grid-template-columns: 1fr 1fr; padding: 3px; border-radius: 10px; background: var(--fill); }
+  .seg .thumb { position: absolute; top: 3px; bottom: 3px; width: calc(50% - 3px); inset-inline-start: 3px; border-radius: 8px;
+    background: #636366; box-shadow: 0 3px 8px rgba(0,0,0,.2); transition: inset-inline-start .45s var(--spring); }
+  .seg[data-v="phone-2"] .thumb { inset-inline-start: 50%; }
+  .seg button { position: relative; z-index: 1; height: 34px; font-size: 14px; font-weight: 600; direction: ltr; }
+  .cta { width: 100%; height: 54px; margin-top: 18px; border-radius: 16px; background: var(--blue); font-size: 17px; font-weight: 700;
+    transition: transform .12s ease-out; }
+  .cta:active { transform: scale(.97); }
+  .link { width: 100%; height: 40px; margin-top: 4px; font-size: 15px; color: var(--blue); }
+
+  /* the car puck */
+  .puck { width: 46px; height: 46px; border-radius: 50%; display: grid; place-items: center;
+    background: radial-gradient(circle, rgba(10,132,255,.35), rgba(10,132,255,0) 70%); }
+  .puck i { width: 22px; height: 22px; border-radius: 50%; background: var(--blue); border: 3px solid #fff;
+    box-shadow: 0 2px 10px rgba(0,0,0,.5); position: relative; }
+  .puck i::after { content: ""; position: absolute; left: 50%; top: -11px; transform: translateX(-50%);
+    border: 6px solid transparent; border-bottom: 9px solid #fff; }
+
+  /* full-screen alert */
+  .alert { position: fixed; inset: 0; z-index: 50; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 24px;
+    padding: 32px 28px; text-align: center; visibility: hidden; opacity: 0; transform: scale(1.04);
+    transition: opacity .35s var(--spring), transform .5s var(--spring), visibility 0s .35s; }
+  .alert.show { visibility: visible; opacity: 1; transform: none; transition: opacity .25s var(--spring), transform .5s var(--spring); }
+  .alert.yield_right  { background: radial-gradient(120% 80% at 50% 30%, rgba(52,211,100,.97), rgba(31,143,62,.97) 55%, rgba(11,58,24,.97)); }
+  .alert.evacuate     { background: radial-gradient(120% 80% at 50% 30%, rgba(255,179,64,.97), rgba(200,116,0,.97) 55%, rgba(74,42,0,.97)); }
+  .alert.hazard_ahead { background: radial-gradient(120% 80% at 50% 30%, rgba(255,106,96,.97), rgba(196,35,26,.97) 55%, rgba(74,9,5,.97)); }
+  .badge { width: 140px; height: 140px; border-radius: 50%; display: grid; place-items: center;
+    background: rgba(255,255,255,.18); box-shadow: inset 0 1px 0 rgba(255,255,255,.35), 0 20px 60px rgba(0,0,0,.25); }
+  .badge svg { width: 74px; height: 74px; }
+  .alert.show .badge { animation: pop .6s var(--spring); }
+  @keyframes pop { from { transform: scale(.7); } to { transform: none; } }
+  .kind { font-size: 15px; font-weight: 700; letter-spacing: .04em; opacity: .85; }
+  .msg { font-size: 32px; font-weight: 800; line-height: 1.32; max-width: 520px; text-wrap: balance; }
+  .via { font-size: 14px; font-weight: 600; padding: 7px 14px; border-radius: 999px; background: rgba(0,0,0,.22); }
+  .dismiss { position: absolute; bottom: calc(env(safe-area-inset-bottom) + 26px); font-size: 14px; opacity: .7; }
+
+  @media (prefers-reduced-motion: reduce) {
+    .alert, .alert.show, .maneuver, .welcome, .reroute { transition: opacity .2s ease !important; transform: none !important; }
+    .alert.show .badge { animation: none; }
+  }
 </style>
 </head>
 <body>
-<div class="home">
-  <div class="logo">نجدة</div>
-  <div class="sub">سوق وانت مطمّن. هننبّهك بالصوت لو فيه إسعاف وراك أو خطر قدامك.</div>
-  <div class="status"><span class="dot" id="dot"></span><span id="st">مش متصل</span></div>
-  <div class="spacer"></div>
-  <label for="vid">العربية في المحاكاة</label>
-  <select id="vid"><option>phone-1</option><option>phone-2</option></select>
-  <button class="go" id="go">ابدأ القيادة</button>
-  <button class="test" id="test">تجربة الصوت</button>
+<div id="map"></div>
+
+<div class="maneuver glass" id="mv">
+  <div class="mv-icon" id="mvIcon"></div>
+  <div><div class="mv-dist num" id="mvDist">—</div><div class="mv-road" id="mvRoad">—</div></div>
 </div>
-<div class="alert" id="alert"><div class="icon" id="icon"></div><div class="txt" id="txt"></div><div class="ch" id="ch"></div></div>
+<div class="reroute" id="reroute">مسار جديد بعيد عن الخطر</div>
+
+<section class="sheet glass" id="sheet">
+  <div class="grabber"></div>
+  <div class="trip">
+    <div class="eta"><b class="num" id="eta">—</b><span>وقت الوصول</span></div>
+    <div><b class="num" id="mins">—</b><span>دقيقة</span></div>
+    <div><b class="num" id="km">—</b><span>كم</span></div>
+  </div>
+  <div class="meta">
+    <span class="conn"><span class="dot" id="dot"></span><span id="st">مش متصل</span></span>
+    <span class="pill" id="vidPill">phone-1</span>
+  </div>
+</section>
+
+<section class="welcome glass" id="welcome">
+  <div class="grabber"></div>
+  <div class="eyebrow">NAJDA · DRIVE</div>
+  <h1>نجدة</h1>
+  <p class="lead">خريطتك وأحسن طريق ليك، ولو فيه إسعاف وراك أو خطر قدامك هنقولك بالصوت.</p>
+  <div class="label">عربيتك في المحاكاة</div>
+  <div class="seg" id="seg" data-v="phone-1">
+    <span class="thumb"></span>
+    <button data-v="phone-1">phone-1</button>
+    <button data-v="phone-2">phone-2</button>
+  </div>
+  <button class="cta" id="go">ابدأ القيادة</button>
+  <button class="link" id="test">جرّب التنبيه</button>
+</section>
+
+<section class="alert" id="alert" aria-live="assertive">
+  <div class="badge" id="badge"></div>
+  <div class="kind" id="kind"></div>
+  <div class="msg" id="msg"></div>
+  <div class="via" id="via"></div>
+  <div class="dismiss">اضغط في أي حتة للإخفاء</div>
+</section>
+
+<script src="/static/vendor/maplibre-gl.js"></script>
 <script>
 const $ = id => document.getElementById(id);
-const ICON = { yield_right: '➡️', evacuate: '↗️', hazard_ahead: '⚠️' };
-let ws, retry, hideT, voice = null, wake = null;
+const C = { red: '#FF453A', blue: '#0A84FF', green: '#30D158', yellow: '#FFD60A' };
+const SVG = {
+  straight: '<svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20V5"/><path d="M6.5 10.5L12 5l5.5 5.5"/></svg>',
+  exit: '<svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M8 20V12c0-3 2-5 5-5h5"/><path d="M14.5 3.5L18 7l-3.5 3.5"/></svg>',
+  yield_right: '<svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h13"/><path d="M13 6.5l5.5 5.5-5.5 5.5"/></svg>',
+  evacuate: '<svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 4h5v16h-5"/><path d="M4 12h10M9.5 7.5L14 12l-4.5 4.5"/></svg>',
+  hazard_ahead: '<svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3.5L2.5 20h19z"/><path d="M12 10v4.5"/><circle cx="12" cy="17.3" r=".6" fill="#fff"/></svg>',
+};
+const KIND = { yield_right: 'افسح الطريق', evacuate: 'إخلاء', hazard_ahead: 'خطر قدامك' };
+const fc = f => ({ type: 'FeatureCollection', features: f });
+const line = c => ({ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: c } });
+const pt = o => ({ type: 'Feature', properties: o, geometry: { type: 'Point', coordinates: [o.lon, o.lat] } });
 
-const params = new URLSearchParams(location.search);
-if (params.get('vid')) $('vid').value = params.get('vid');
+let ws, retry, hideT, rerouteT, voice = null, started = false, mapReady = false, puck, lastExit = null;
+let vid = new URLSearchParams(location.search).get('vid') || localStorage.getItem('najda-vid') || 'phone-1';
 
-function pickVoice() {
-  const vs = speechSynthesis.getVoices();
-  voice = vs.find(v => v.lang === 'ar-EG') || vs.find(v => v.lang.startsWith('ar')) || null;
+/* ---------------- map ---------------- */
+const map = new maplibregl.Map({
+  container: 'map', attributionControl: { compact: true }, center: [31.223, 30.102], zoom: 14, pitch: 0,
+  style: { version: 8, sources: { osm: { type: 'raster', tiles: ['https://tile.openstreetmap.org/{z}/{x}/{y}.png'], tileSize: 256, attribution: '© OpenStreetMap' } },
+    layers: [{ id: 'bg', type: 'background', paint: { 'background-color': '#0b0c10' } },
+             { id: 'osm', type: 'raster', source: 'osm', paint: { 'raster-saturation': -1, 'raster-brightness-max': .28, 'raster-contrast': .12 } }] },
+});
+map.on('load', async () => {
+  const data = await fetch('/api/map').then(r => r.json());
+  map.addSource('roads', { type: 'geojson', data: fc(data.edges.map(e => line(e.coords))) });
+  map.addLayer({ id: 'roads-case', type: 'line', source: 'roads', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#000', 'line-width': 12, 'line-opacity': .6 } });
+  map.addLayer({ id: 'roads', type: 'line', source: 'roads', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#3a3a3c', 'line-width': 8 } });
+  map.addSource('zone', { type: 'geojson', data: fc([]) });
+  map.addLayer({ id: 'zone', type: 'fill', source: 'zone', paint: { 'fill-color': C.red, 'fill-opacity': .18 } });
+  map.addLayer({ id: 'zone-line', type: 'line', source: 'zone', paint: { 'line-color': C.red, 'line-width': 1.5 } });
+  map.addSource('route', { type: 'geojson', data: fc([]) });
+  map.addLayer({ id: 'route-case', type: 'line', source: 'route', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#0a3d7a', 'line-width': 13 } });
+  map.addLayer({ id: 'route', type: 'line', source: 'route', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': C.blue, 'line-width': 8 } });
+  map.addSource('units', { type: 'geojson', data: fc([]) });
+  map.addLayer({ id: 'units-halo', type: 'circle', source: 'units', paint: { 'circle-radius': 20, 'circle-blur': .9, 'circle-opacity': .6,
+    'circle-color': ['match', ['get', 'kind'], 'ambulance', '#ffffff', C.red] } });
+  map.addLayer({ id: 'units', type: 'circle', source: 'units', paint: { 'circle-radius': 8, 'circle-stroke-width': 2.5, 'circle-stroke-color': '#000',
+    'circle-color': ['match', ['get', 'kind'], 'ambulance', '#ffffff', C.red] } });
+  const el = document.createElement('div'); el.className = 'puck'; el.innerHTML = '<i></i>';
+  puck = new maplibregl.Marker({ element: el, rotationAlignment: 'map', pitchAlignment: 'viewport' }).setLngLat(data.center).addTo(map);
+  mapReady = true;
+});
+
+const fmtDist = m => m >= 1000 ? (m / 1000).toLocaleString('en-US', { maximumFractionDigits: 1 }) + ' كم'
+                               : (Math.max(50, Math.round(m / 50) * 50)).toLocaleString('en-US') + ' م';
+function flash() { $('reroute').classList.add('on'); clearTimeout(rerouteT); rerouteT = setTimeout(() => $('reroute').classList.remove('on'), 5000); }
+
+function onNav(n) {
+  if (!mapReady) return;
+  map.getSource('route').setData(fc(n.route.length > 1 ? [line(n.route)] : []));
+  map.getSource('units').setData(fc(n.units.map(pt)));
+  map.getSource('zone').setData(fc(n.zone ? [{ type: 'Feature', properties: {}, geometry: { type: 'Polygon', coordinates: [n.zone] } }] : []));
+  puck.setLngLat([n.me.lon, n.me.lat]).setRotation(n.me.heading);
+  if (started) map.easeTo({ center: [n.me.lon, n.me.lat], bearing: n.me.heading, pitch: 52, zoom: 16.2, duration: 480, easing: t => t });
+  else map.jumpTo({ center: [n.me.lon, n.me.lat], zoom: 15 });
+
+  const mv = $('mv');
+  if (n.next_exit) {
+    mv.className = 'maneuver glass on exit';
+    $('mvIcon').innerHTML = SVG.exit;
+    $('mvDist').textContent = fmtDist(n.next_exit_m);
+    $('mvRoad').textContent = 'اطلع من ' + n.next_exit;
+  } else {
+    mv.className = 'maneuver glass on';
+    $('mvIcon').innerHTML = SVG.straight;
+    $('mvDist').textContent = fmtDist(n.remaining_m);
+    $('mvRoad').textContent = 'كمّل على ' + (n.road || 'الطريق');
+  }
+  if (n.next_exit && n.next_exit !== lastExit && n.me.state === 'evacuating') flash();
+  lastExit = n.next_exit;
+
+  const arrive = new Date(Date.now() + n.eta_s * 1000);
+  $('eta').textContent = arrive.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+  $('mins').textContent = Math.max(1, Math.round(n.eta_s / 60)).toLocaleString('en-US');
+  $('km').textContent = (n.remaining_m / 1000).toLocaleString('en-US', { maximumFractionDigits: 1 });
 }
+
+/* ---------------- voice + alerts ---------------- */
+function pickVoice() { const vs = speechSynthesis.getVoices(); voice = vs.find(v => v.lang === 'ar-EG') || vs.find(v => v.lang && v.lang.startsWith('ar')) || null; }
 speechSynthesis.onvoiceschanged = pickVoice; pickVoice();
-
-function speak(text) {
-  speechSynthesis.cancel();
-  const u = new SpeechSynthesisUtterance(text);
-  u.lang = voice ? voice.lang : 'ar-EG'; if (voice) u.voice = voice; u.rate = 0.95;
-  speechSynthesis.speak(u);
-}
+function speak(t) { speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(t); u.lang = voice ? voice.lang : 'ar-EG'; if (voice) u.voice = voice; u.rate = .95; speechSynthesis.speak(u); }
 
 function show(kind, text, channel) {
-  const el = $('alert');
-  el.className = 'alert show ' + kind;
-  $('icon').textContent = ICON[kind] || '⚠️';
-  $('txt').textContent = text;
-  $('ch').textContent = channel === 'ble' ? 'وصل بالبلوتوث من غير نت' : 'نجدة';
-  if (navigator.vibrate) navigator.vibrate([300, 120, 300]);
+  // picture, vibration and voice on the same frame
+  $('alert').className = 'alert show ' + kind;
+  $('badge').innerHTML = SVG[kind] || SVG.hazard_ahead;
+  $('kind').textContent = KIND[kind] || 'تنبيه';
+  $('msg').textContent = text;
+  $('via').textContent = channel === 'ble' ? 'وصل بالبلوتوث من غير نت' : 'نجدة · مباشر';
+  if (navigator.vibrate) navigator.vibrate([280, 110, 280]);
   speak(text);
-  clearTimeout(hideT); hideT = setTimeout(() => el.className = 'alert', 12000);
+  clearTimeout(hideT); hideT = setTimeout(hide, kind === 'evacuate' ? 6000 : 9000);  // hand the map back: the new route is on it
 }
-$('alert').onclick = () => $('alert').className = 'alert';
+function hide() { $('alert').classList.remove('show'); }
+$('alert').onclick = hide;
 
-function setStatus(on) {
-  $('dot').classList.toggle('on', on);
-  $('st').textContent = on ? 'متصل · ' + $('vid').value : 'بيحاول يتصل…';
-}
-
+/* ---------------- connection ---------------- */
+function status(on) { $('dot').classList.toggle('on', on); $('st').textContent = on ? 'متصل' : 'بيحاول يتصل…'; }
 function connect() {
   clearTimeout(retry);
-  if (ws) ws.close();
+  if (ws) { ws.onclose = null; ws.close(); }
   const proto = location.protocol === 'https:' ? 'wss' : 'ws';
-  ws = new WebSocket(`${proto}://${location.host}/ws?role=vehicle&vehicle_id=${encodeURIComponent($('vid').value)}`);
-  ws.onopen = () => setStatus(true);
-  ws.onclose = () => { setStatus(false); retry = setTimeout(connect, 2000); };
+  ws = new WebSocket(`${proto}://${location.host}/ws?role=vehicle&vehicle_id=${encodeURIComponent(vid)}`);
+  ws.onopen = () => status(true);
+  ws.onclose = () => { status(false); retry = setTimeout(connect, 2000); };
   ws.onmessage = e => {
     const m = JSON.parse(e.data);
-    if (m.type === 'alert') show(m.alert.kind, m.alert.text_ar, m.alert.channel);
+    if (m.type === 'nav') onNav(m);
+    else if (m.type === 'alert') show(m.alert.kind, m.alert.text_ar, m.alert.channel);
   };
 }
+function setVid(v) { vid = v; $('seg').dataset.v = v; $('vidPill').textContent = v; localStorage.setItem('najda-vid', v); connect(); }
+document.querySelectorAll('.seg button').forEach(b => b.onclick = () => setVid(b.dataset.v));
+setVid(vid);   // connect right away so the car is on the map before you start
 
 $('go').onclick = async () => {
-  speak('نجدة شغالة. قود بأمان.');          // a tap is needed before the browser lets the page talk
-  try { wake = await navigator.wakeLock.request('screen'); } catch (e) {}
-  $('go').textContent = 'شغالة ✓';
-  connect();
+  started = true;
+  speak('نجدة شغالة. قود بأمان.');          // the first tap unlocks the browser's voice
+  try { await navigator.wakeLock.request('screen'); } catch (e) {}
+  $('welcome').classList.add('gone');
 };
-$('test').onclick = () => show('yield_right', 'تجربة: عربية إسعاف جاية وراك على بعد 300 متر. افسح يمين.', 'network');
-$('vid').onchange = () => { if (ws) connect(); };
+$('test').onclick = () => show('yield_right', 'عربية إسعاف جاية وراك على بعد 300 متر. افسح يمين.', 'network');
 </script>
 </body>
 </html>

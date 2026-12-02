@@ -1,0 +1,79 @@
+import React, { useEffect, useRef, useState } from 'react'
+import Icon from './Icon.jsx'
+
+const AGENTS = {
+  detection:    ['الرصد', 'var(--purple)', 'eye'],
+  verify:       ['التأكيد', 'var(--indigo)', 'shield'],
+  triage:       ['التقييم', 'var(--orange)', 'flame'],
+  dispatch:     ['الإرسال', 'var(--blue)', 'ambulance'],
+  corridor:     ['الممر', 'var(--green)', 'route'],
+  evacuation:   ['الإخلاء', 'var(--yellow)', 'exit'],
+  orchestrator: ['المنسّق', 'var(--gray)', 'brain'],
+  operator:     ['المشغّل', 'var(--gray)', 'person'],
+}
+const KIND = {
+  yield_right:  ['افسح', 'var(--green)', 'arrowR'],
+  evacuate:     ['إخلاء', 'var(--yellow)', 'exit'],
+  hazard_ahead: ['خطر', 'var(--red)', 'flame'],
+}
+
+export default function Sidebar({ thoughts, alerts }) {
+  const [tab, setTab] = useState('brain')
+  const list = useRef(null)
+  useEffect(() => {
+    const el = list.current
+    if (el && tab === 'brain') el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' })
+  }, [thoughts.length, tab])
+
+  return (
+    <aside className="sidebar glass-thick">
+      <div className="seg">
+        <span className="seg-thumb" style={{ insetInlineStart: tab === 'brain' ? 4 : 'calc(50% + 0px)' }} />
+        <button className={tab === 'brain' ? 'on' : ''} onClick={() => setTab('brain')}>
+          عقل نجدة <span className="count num">{thoughts.length}</span>
+        </button>
+        <button className={tab === 'alerts' ? 'on' : ''} onClick={() => setTab('alerts')}>
+          التحذيرات <span className="count num">{alerts.length}</span>
+        </button>
+      </div>
+
+      <div className="list" ref={list}>
+        {tab === 'brain' && thoughts.length === 0 && (
+          <div className="empty"><Icon name="brain" size={34} stroke={1.4} /><p>الوكلاء مستنيين إشارة من الكاميرات</p></div>
+        )}
+        {tab === 'brain' && thoughts.map(t => {
+          const [name, color, icon] = AGENTS[t.agent] || [t.agent, 'var(--gray)', 'brain']
+          return (
+            <article key={t.id} className={'note lv-' + t.level}>
+              <span className="note-icon" style={{ background: color }}><Icon name={icon} size={14} stroke={2.1} /></span>
+              <div className="note-body">
+                <header><span className="note-app">{name}</span><span className="note-time num">{(t.data?.sim_t ?? 0).toFixed(0)}ث</span></header>
+                <p>{t.text_ar}</p>
+              </div>
+            </article>
+          )
+        })}
+
+        {tab === 'alerts' && alerts.length === 0 && (
+          <div className="empty"><Icon name="bell" size={34} stroke={1.4} /><p>مفيش تحذيرات لسه</p></div>
+        )}
+        {tab === 'alerts' && alerts.slice(-60).reverse().map(a => {
+          const [label, color, icon] = KIND[a.kind] || ['تنبيه', 'var(--gray)', 'bell']
+          const phone = a.vehicle_id.startsWith('phone')
+          return (
+            <article key={a.id} className={'note ' + (phone ? 'phone' : '')}>
+              <span className="note-icon" style={{ background: color, color: '#000' }}><Icon name={icon} size={14} stroke={2.3} /></span>
+              <div className="note-body">
+                <header>
+                  <span className="note-app">{label}</span>
+                  <span className="note-vid">{a.vehicle_id}{a.channel === 'ble' ? ' · BLE' : ''}</span>
+                </header>
+                <p>{a.text_ar}</p>
+              </div>
+            </article>
+          )
+        })}
+      </div>
+    </aside>
+  )
+}

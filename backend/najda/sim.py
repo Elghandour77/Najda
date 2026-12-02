@@ -233,6 +233,37 @@ class Simulation:
         e = v.edge()
         return v.route[v.seg + 1:] if e else [v.route[-1]]
 
+    # ------------------------------------------------------------- navigation
+    def nav_state(self, vid: str, zone_ring: list | None = None) -> dict | None:
+        """What the driver page needs for turn-by-turn: position, route ahead, next instruction, ETA."""
+        v = self.vehicles.get(vid)
+        if not v:
+            return None
+        e = v.edge()
+        coords = [[round(v.lon, 6), round(v.lat, 6)]]
+        dist_total, eta, instr, instr_dist, road = 0.0, 0.0, None, None, ""
+        if e:
+            d0 = self.G[e[0]][e[1]]
+            road = d0.get("name", "")
+            first = max(d0["length"] - v.pos_m, 0)
+            dist_total, eta = first, first / max(roads.edge_speed_ms(d0), 1)
+            for a, b in zip(v.route[v.seg + 1:], v.route[v.seg + 2:]):
+                d = self.G[a][b]
+                if instr is None and d.get("name", "").startswith("مخرج"):
+                    instr, instr_dist = d["name"], dist_total
+                dist_total += d["length"]
+                eta += d["length"] / max(roads.edge_speed_ms(d), 1)
+            for n in v.route[v.seg + 1:]:
+                coords.append([round(self.G.nodes[n]["x"], 6), round(self.G.nodes[n]["y"], 6)])
+        units = [{"id": u.id, "kind": u.kind, "lon": round(u.lon, 6), "lat": round(u.lat, 6)}
+                 for u in self.vehicles.values()
+                 if u.kind in ("ambulance", "fire_truck", "tanker") and u.state in ("responding", "on_scene", "burning")]
+        return {"me": {"lon": round(v.lon, 6), "lat": round(v.lat, 6), "heading": round(v.heading, 1), "state": v.state,
+                       "speed_kmh": round(v.speed_ms * 3.6) if v.state not in ("queued",) else 0},
+                "route": coords, "road": road, "remaining_m": round(dist_total), "eta_s": round(eta),
+                "next_exit": instr, "next_exit_m": round(instr_dist) if instr_dist is not None else None,
+                "units": units, "zone": zone_ring}
+
     def snapshot(self) -> list[dict]:
         out = []
         for v in self.vehicles.values():

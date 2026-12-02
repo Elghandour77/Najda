@@ -63,3 +63,15 @@ def test_network_down_uses_ble_only_near_unit():
     orch, _ = asyncio.run(run_headless(120, actions={2.0: down}))
     assert orch.alerts, "expected BLE alerts"
     assert all(a.channel == "ble" and a.distance_m <= orch.cfg.ble_range_m for a in orch.alerts)
+
+
+def test_evacuation_takes_an_exit_ahead_and_stays_off_the_highway():
+    orch, _ = asyncio.run(run_headless(90))
+    v = orch.sim.vehicles["phone-1"]
+    rest = v.route[v.seg:]
+    ramp = [i for i, (a, b) in enumerate(zip(rest, rest[1:])) if a.startswith("m") and b.startswith("s")]
+    assert ramp, "phone-1 should leave the main road through a ramp"
+    exit_idx = int(rest[ramp[0]][1:])
+    assert exit_idx > 10, "the exit must be ahead of where phone-1 started (m10), no U-turn"
+    after = rest[ramp[0] + 1:]
+    assert not any(n.startswith("m") for n in after), "after the ramp it stays on the service road"

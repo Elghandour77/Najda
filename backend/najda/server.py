@@ -87,6 +87,12 @@ async def sim_loop():
                 log.exception("tick failed")
         if since_bcast >= 1.0 / world.cfg.broadcast_hz:
             since_bcast = 0.0
+            zone = (world.orch.incident.triage.hazard_zone
+                    if world.orch.incident and world.orch.incident.triage else None)
+            for vid in [k for k, socks in hub.vehicles.items() if socks]:
+                nav = world.sim.nav_state(vid, zone)
+                if nav:
+                    await hub.to_vehicle(vid, {"type": "nav", **nav})
             await hub.publish({"type": "sim.tick", "t": round(world.sim.t, 1),
                                "network_down": world.orch.network_down,
                                "vehicles": world.sim.snapshot()})
@@ -112,6 +118,10 @@ def _run(coro):
 
 
 # ----------------------------------------------------------------------- REST
+from fastapi.staticfiles import StaticFiles  # noqa: E402
+app.mount("/static", StaticFiles(directory=Path(__file__).parent / "static"), name="static")
+
+
 @app.get("/driver")
 def driver_page():
     """The driver 'app': open http://<laptop-ip>:8000/driver on any phone on the same Wi-Fi."""
