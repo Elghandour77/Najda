@@ -17,6 +17,9 @@ from pathlib import Path
 import urllib.request
 
 ROOT = Path(__file__).resolve().parent
+# Real aerial footage of a semi-truck fire. Pexels licence: free to use, no attribution required.
+# https://www.pexels.com/video/aerial-view-of-truck-fire-and-firefighter-response-34004206/
+PEXELS = "https://videos.pexels.com/video-files/34004206/14424808_1920_1080_24fps.mp4"
 PY = sys.executable
 
 
@@ -28,6 +31,7 @@ def run(*args, **kw):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--video", help="real fire footage (mp4). Default: first .mp4 in media/")
+    ap.add_argument("--video-url", default=PEXELS, help="downloaded into media/ when media/ has no video")
     ap.add_argument("--lat", default="30.1150"); ap.add_argument("--lon", default="31.2200")
     ap.add_argument("--skip-install", action="store_true")
     a = ap.parse_args()
@@ -36,12 +40,17 @@ def main():
         run(PY, "-m", "pip", "install", "-q", "-r", ROOT / "backend" / "requirements.txt",
             "osmnx", "ultralytics", "opencv-python", "playwright", "imageio-ffmpeg")
         run(PY, "-m", "pip", "install", "-q", "https://github.com/ultralytics/CLIP/archive/refs/heads/main.zip")   # no git needed
-        run(PY, "-m", "playwright", "install", "chromium")
+        subprocess.run([PY, "-m", "playwright", "install", "chromium"])   # fallback browser; your Chrome is used first
 
     graph = ROOT / "backend" / "data" / "real_road.graphml"
     run(PY, ROOT / "backend" / "scripts" / "build_real_road.py", "--lat", a.lat, "--lon", a.lon, "--out", graph)
 
     video = Path(a.video) if a.video else next((ROOT / "media").glob("*.mp4"), None)
+    if not video and a.video_url:
+        video = ROOT / "media" / "truck_fire_pexels_34004206.mp4"
+        print("downloading real fire footage from Pexels ...", flush=True)
+        req = urllib.request.Request(a.video_url, headers={"User-Agent": "Mozilla/5.0"})
+        video.write_bytes(urllib.request.urlopen(req, timeout=120).read())
     if video and video.exists():
         run(PY, ROOT / "vision" / "render_detection.py", "--video", video, cwd=ROOT / "vision")
     else:
