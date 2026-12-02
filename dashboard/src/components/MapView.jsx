@@ -37,6 +37,7 @@ export default function MapView({ s, closeMode, onClosed }) {
     const m = new maplibregl.Map({ container: ref.current, style: STYLE, center: s.mapData.center, zoom: 13.7, pitch: 0, attributionControl: { compact: true } })
     m.fitBounds(bounds(s.mapData.edges), { padding: { top: 110, bottom: 130, left: 420, right: 440 }, duration: 0 })
     map.current = m
+    window.__map = m   // handy for scripted demo recordings
     m.on('load', () => {
       m.addSource('roads', { type: 'geojson', data: fc(s.mapData.edges.map(e => line(e.coords, { name: e.name }))) })
       m.addLayer({ id: 'roads-casing', type: 'line', source: 'roads', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#000', 'line-width': 9, 'line-opacity': 0.6 } })
