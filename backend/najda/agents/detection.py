@@ -47,7 +47,10 @@ def rule_verdict(inc: IncidentState) -> VlmVerdict:
 async def verify(ctx: Ctx, inc: IncidentState) -> VlmVerdict:
     d = inc.detection
     labels = [f"{b.label}:{b.conf:.2f}" for b in d.boxes]
-    await ctx.think("detection", f"الكاميرا {d.camera_id} لقطت: {', '.join(labels) or 'إشارة'}. ببعت الكادر للتأكيد.",
+    ar = {"fire": "نار", "smoke": "دخان", "flame": "لهب", "truck": "عربية نقل", "car": "عربية", "bus": "أتوبيس",
+          "crash": "تصادم", "collision": "تصادم", "tanker": "تانك"}
+    seen = "، ".join(f"{ar.get(b.label.lower(), b.label)} {b.conf:.0%}" for b in d.boxes) or "إشارة"
+    await ctx.think("detection", f"الكاميرا {d.camera_id} لقطت: {seen}. ببعت الكادر للتأكيد.",
                     data={"camera_id": d.camera_id, "boxes": [b.model_dump() for b in d.boxes]})
 
     verdict = None
@@ -57,7 +60,8 @@ async def verify(ctx: Ctx, inc: IncidentState) -> VlmVerdict:
         verdict = rule_verdict(inc)
 
     if verdict.confirmed:
-        await ctx.think("verify", f"اتأكدت ({verdict.source}، ثقة {verdict.confidence:.0%}): {verdict.description_ar}",
+        src = "موديل الرؤية" if verdict.source == "claude" else "قواعد الرصد"
+        await ctx.think("verify", f"اتأكدت بثقة {verdict.confidence:.0%} ({src}): {verdict.description_ar}",
                         level="action", data=verdict.model_dump())
     else:
         await ctx.think("verify", f"إنذار كاذب: {verdict.description_ar} مش هنحرك حد.", level="warn",

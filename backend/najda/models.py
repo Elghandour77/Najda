@@ -182,3 +182,4 @@ class VehicleSnap(BaseModel):
     state: Literal["normal", "yielding", "evacuating", "queued", "burning",
                    "responding", "on_scene", "idle"]
     is_phone: bool = False
+    path: list[list[float]] | None = None   # route ahead (evacuating cars, phones, responding units) for the map

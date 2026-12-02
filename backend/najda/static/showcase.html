@@ -1,0 +1,405 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<title>NAJDA · Agent showcase</title>
+<link rel="stylesheet" href="/static/vendor/maplibre-gl.css">
+<style>
+  :root {
+    --red: #FF453A; --orange: #FF9F0A; --yellow: #FFD60A; --green: #30D158; --teal: #64D2FF; --blue: #0A84FF;
+    --indigo: #5E5CE6; --purple: #BF5AF2; --gray: #8E8E93;
+    --label: #fff; --label2: rgba(235,235,245,.62); --label3: rgba(235,235,245,.32);
+    --material: rgba(22,22,24,.72); --spring: cubic-bezier(.32,.72,0,1); --acc: var(--blue);
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "IBM Plex Sans Arabic", "Segoe UI", system-ui, sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; width: 1920px; height: 1080px; overflow: hidden; background: #000; color: var(--label); }
+  #map { position: absolute; inset: 0; }
+  .maplibregl-ctrl-attrib { display: none; }
+  .vignette { position: absolute; inset: 0; pointer-events: none; z-index: 2;
+    background: radial-gradient(120% 90% at 50% 50%, transparent 55%, rgba(0,0,0,.65) 100%), linear-gradient(#000a, transparent 18%, transparent 80%, #000a); }
+  .glass { background: var(--material); -webkit-backdrop-filter: blur(34px) saturate(180%); backdrop-filter: blur(34px) saturate(180%);
+    border: .5px solid rgba(255,255,255,.12); box-shadow: 0 1px 0 rgba(255,255,255,.07) inset, 0 30px 80px rgba(0,0,0,.55); }
+  .num, .mono { font-variant-numeric: tabular-nums; }
+  .mono { font-family: ui-monospace, "SF Mono", Menlo, monospace; direction: ltr; }
+
+  /* chapter label */
+  .chapter { position: absolute; z-index: 5; top: 48px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 16px;
+    padding: 12px 26px 12px 14px; border-radius: 999px; animation: drop .9s var(--spring) both; }
+  .chapter .n { font: 700 15px ui-monospace, Menlo, monospace; color: #000; background: var(--acc); border-radius: 999px; padding: 6px 12px; direction: ltr; }
+  .chapter .en { font-size: 15px; font-weight: 600; letter-spacing: .18em; color: var(--label2); direction: ltr; }
+
+  /* agent HUD (start side = right) */
+  .hud { position: absolute; z-index: 5; top: 140px; right: 64px; width: 560px; border-radius: 34px; padding: 34px 36px 30px;
+    animation: rise 1s .15s var(--spring) both; }
+  .hud .head { display: flex; align-items: center; gap: 20px; }
+  .hud .icon { width: 84px; height: 84px; border-radius: 24px; display: grid; place-items: center; background: var(--acc); color: #000; flex: none;
+    box-shadow: 0 0 0 10px color-mix(in srgb, var(--acc) 18%, transparent); }
+  .hud .icon svg { width: 46px; height: 46px; }
+  .hud h1 { margin: 0; font-size: 64px; font-weight: 800; letter-spacing: -0.02em; line-height: 1; }
+  .hud .tag { font-size: 14px; font-weight: 600; letter-spacing: .16em; color: var(--acc); direction: ltr; text-align: right; margin-top: 8px; }
+  .hud .role { margin: 22px 0 0; font-size: 25px; line-height: 1.55; color: rgba(235,235,245,.86); font-weight: 500; }
+  .hud .sep { height: .5px; background: rgba(255,255,255,.14); margin: 26px 0 20px; }
+  .hud .live { display: flex; align-items: center; gap: 10px; font-size: 14px; font-weight: 700; color: var(--label2); letter-spacing: .08em; }
+  .hud .live i { width: 9px; height: 9px; border-radius: 50%; background: var(--acc); animation: breathe 1.6s ease-in-out infinite; }
+  .thoughts { margin-top: 14px; display: flex; flex-direction: column; gap: 12px; min-height: 120px; }
+  .thought { font-size: 23px; line-height: 1.55; font-weight: 600; color: #fff; padding: 14px 18px; border-radius: 18px;
+    background: rgba(255,255,255,.06); border-inline-start: 4px solid var(--acc); animation: arrive .6s var(--spring) both; }
+  .thought.old { opacity: .45; font-size: 19px; font-weight: 500; }
+  .chips { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 20px; }
+  .chip { font-size: 18px; font-weight: 700; padding: 9px 16px; border-radius: 14px; background: rgba(255,255,255,.08); animation: arrive .5s var(--spring) both; }
+  .chip b { color: var(--acc); }
+
+  /* camera feed */
+  .cam { position: absolute; z-index: 4; left: 90px; top: 210px; width: 1060px; height: 596px; border-radius: 30px; overflow: hidden;
+    animation: rise 1s .25s var(--spring) both; }
+  .cam svg.scene { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .cam .osd { position: absolute; top: 22px; left: 26px; right: 26px; display: flex; justify-content: space-between; font: 600 18px ui-monospace, Menlo, monospace;
+    color: rgba(255,255,255,.85); direction: ltr; text-shadow: 0 1px 3px #000; }
+  .rec { color: var(--red); animation: breathe 1.2s steps(2) infinite; }
+  .box { position: absolute; border: 3px solid; border-radius: 10px; opacity: 0; transform: scale(1.15); transition: opacity .35s, transform .6s var(--spring); }
+  .box.on { opacity: 1; transform: none; }
+  .box span { position: absolute; top: -34px; inset-inline-start: -3px; font: 700 17px ui-monospace, Menlo, monospace; color: #000; padding: 4px 10px; border-radius: 8px; direction: ltr; white-space: nowrap; }
+  .scan { position: absolute; left: 0; right: 0; height: 120px; top: -120px; opacity: 0;
+    background: linear-gradient(transparent, rgba(94,92,230,.35) 70%, rgba(170,168,255,.9) 100%); }
+  .scan.on { opacity: 1; animation: scan 1.4s ease-in-out 2; }
+  .verdict { position: absolute; left: 50%; bottom: 36px; transform: translate(-50%, 30px); opacity: 0; display: flex; align-items: center; gap: 14px;
+    padding: 16px 26px; border-radius: 999px; font-size: 27px; font-weight: 800; background: rgba(48,209,88,.92); color: #000;
+    transition: opacity .4s, transform .7s var(--spring); white-space: nowrap; }
+  .verdict.on { opacity: 1; transform: translate(-50%, 0); }
+  .flame { transform-box: fill-box; transform-origin: 50% 100%; animation: flick .9s ease-in-out infinite alternate; }
+  .flame.b { animation-duration: .7s; animation-delay: -.3s; } .flame.c { animation-duration: 1.1s; animation-delay: -.6s; }
+  .smoke { animation: smoke 5s linear infinite; } .smoke.b { animation-delay: -1.6s; } .smoke.c { animation-delay: -3.2s; }
+  .lane { animation: lane .8s linear infinite; }
+
+  /* phone */
+  .phone { position: absolute; z-index: 4; left: 110px; top: 120px; width: 400px; height: 840px; border-radius: 64px; padding: 14px; background: #1a1a1c;
+    box-shadow: 0 0 0 2px #3a3a3c, 0 40px 120px rgba(0,0,0,.7); animation: rise 1s .25s var(--spring) both; }
+  .phone::before { content: ""; position: absolute; top: 26px; left: 50%; transform: translateX(-50%); width: 120px; height: 34px; border-radius: 20px; background: #000; z-index: 3; }
+  .phone iframe { width: 100%; height: 100%; border: 0; border-radius: 52px; background: #000; }
+  .phone-cap { position: absolute; z-index: 4; left: 110px; top: 976px; width: 400px; text-align: center; font-size: 19px; color: var(--label2); font-weight: 600; }
+
+  /* map markers */
+  .campin { width: 22px; height: 22px; border-radius: 50%; background: var(--purple); border: 3px solid #fff; box-shadow: 0 0 0 0 rgba(191,90,242,.6); animation: ping 1.6s ease-out infinite; }
+  .eta { font-size: 17px; font-weight: 800; white-space: nowrap; }
+  .eta span.pill { display: block; padding: 8px 14px; border-radius: 14px; box-shadow: 0 8px 24px rgba(0,0,0,.5); animation: arrive .5s var(--spring) both; } /* animate the inner pill: the marker's own transform is its position */
+  .approve { position: absolute; z-index: 6; left: 50%; bottom: 70px; transform: translateX(-50%); height: 76px; padding: 0 40px; border-radius: 999px; border: 0;
+    background: var(--green); color: #000; font-size: 28px; font-weight: 800; font-family: inherit; display: none; align-items: center; gap: 14px; animation: ring 1.6s ease-out infinite; }
+  .approve.on { display: flex; } .approve.pressed { transform: translateX(-50%) scale(.95); background: #fff; animation: none; }
+  .cursor { position: absolute; z-index: 9; width: 34px; height: 34px; border-radius: 50%; background: rgba(255,255,255,.85); border: 2px solid #000;
+    left: 50%; top: 110%; transition: left 1s var(--spring), top 1s var(--spring), transform .15s; pointer-events: none; }
+  .cursor.click { transform: scale(.7); }
+
+  @keyframes drop { from { opacity: 0; transform: translate(-50%, -30px); } to { opacity: 1; transform: translate(-50%, 0); } }
+  @keyframes rise { from { opacity: 0; transform: translateY(40px) scale(.97); filter: blur(8px); } to { opacity: 1; transform: none; filter: none; } }
+  @keyframes arrive { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: none; } }
+  @keyframes breathe { 50% { opacity: .3; } }
+  @keyframes ping { 0% { box-shadow: 0 0 0 0 rgba(191,90,242,.7); } 100% { box-shadow: 0 0 0 26px rgba(191,90,242,0); } }
+  @keyframes ring { 0% { box-shadow: 0 0 0 0 rgba(48,209,88,.6); } 100% { box-shadow: 0 0 0 22px rgba(48,209,88,0); } }
+  @keyframes scan { 0% { top: -120px; } 100% { top: 100%; } }
+  @keyframes flick { from { transform: scaleY(.86) scaleX(1.05); } to { transform: scaleY(1.12) scaleX(.94); } }
+  @keyframes smoke { 0% { transform: translate(0, 0) scale(.6); opacity: 0; } 15% { opacity: .55; } 100% { transform: translate(-60px, -260px) scale(2.2); opacity: 0; } }
+  @keyframes lane { from { stroke-dashoffset: 0; } to { stroke-dashoffset: -80; } }
+</style>
+</head>
+<body>
+<div id="map"></div>
+<div class="vignette"></div>
+<div class="chapter glass" id="chapter"><span class="n" id="cn"></span><span class="en" id="cen"></span></div>
+<section class="hud glass" id="hud">
+  <div class="head"><div class="icon" id="icon"></div><div><h1 id="name"></h1><div class="tag" id="tag"></div></div></div>
+  <p class="role" id="role"></p>
+  <div class="sep"></div>
+  <div class="live"><i></i>بيفكّر دلوقتي</div>
+  <div class="thoughts" id="thoughts"></div>
+  <div class="chips" id="chips"></div>
+</section>
+<button class="approve" id="approve"><svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="#000" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.2 4.2L19 7"/></svg>موافقة على الإرسال</button>
+<div class="cursor" id="cursor"></div>
+
+<script src="/static/vendor/maplibre-gl.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const P = new URLSearchParams(location.search);
+const SCENE = P.get('scene') || 'detect';
+const ICON = {
+  eye: '<path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="3"/>',
+  shield: '<path d="M12 3l7.5 3v5.5c0 4.6-3.2 8.1-7.5 9.5-4.3-1.4-7.5-4.9-7.5-9.5V6z"/><path d="M8.5 12l2.5 2.5 4.5-5"/>',
+  flame: '<path d="M12 21c-3.9 0-6.5-2.6-6.5-6.2 0-3.3 2.3-5.4 3.8-7.8.4 1.6 1.3 2.7 2.4 3.3C12 7.2 13.3 4.6 15.6 3c-.3 2.4.7 4.1 2 5.8 1.2 1.6 1.9 3.4 1.9 5.6 0 3.9-3 6.6-7.5 6.6z"/>',
+  ambulance: '<rect x="2.5" y="7" width="12" height="9" rx="1.5"/><path d="M14.5 10h3.5l3 3.2V16h-6.5"/><circle cx="7" cy="17.5" r="1.8"/><circle cx="17" cy="17.5" r="1.8"/><path d="M8.5 9.5v4M6.5 11.5h4"/>',
+  route: '<circle cx="6" cy="18" r="2.2"/><circle cx="18" cy="6" r="2.2"/><path d="M8 18h6.5a3.5 3.5 0 000-7h-5a3.5 3.5 0 010-7H16"/>',
+  exit: '<path d="M14 4h5v16h-5"/><path d="M4 12h10M9.5 7.5L14 12l-4.5 4.5"/>',
+  brain: '<path d="M9 4.5a3 3 0 00-3 3 3 3 0 00-1.5 5.3A3 3 0 007 17.5a2.5 2.5 0 004.5 1.5V5.5A2.5 2.5 0 009 4.5zM15 4.5a3 3 0 013 3 3 3 0 011.5 5.3 3 3 0 01-2.5 4.7 2.5 2.5 0 01-4.5 1.5"/>',
+};
+const SCENES = {
+  detect:   { n: '01', name: 'الرصد', en: 'DETECTION AGENT', acc: '#BF5AF2', icon: 'eye', agents: ['detection'], cam: true,
+              role: 'بيراقب كاميرات الطرق كل لحظة، ويكتشف النار والدخان والحوادث في أقل من ثانية.' },
+  verify:   { n: '02', name: 'التأكيد', en: 'VERIFICATION AGENT', acc: '#5E5CE6', icon: 'shield', agents: ['verify'], cam: true,
+              role: 'موديل رؤية بيبص على الصورة بنفسه ويأكد، عشان مفيش إنذار كاذب يحرّك عربية على الفاضي.' },
+  triage:   { n: '03', name: 'التقييم', en: 'TRIAGE AGENT', acc: '#FF9F0A', icon: 'flame', agents: ['triage'],
+              role: 'بيحدد الخطورة ونطاق الخطر من قواعد الطوارئ الدولية، ويمدّه مع اتجاه الريح.' },
+  dispatch: { n: '04', name: 'الإرسال', en: 'DISPATCH AGENT', acc: '#0A84FF', icon: 'ambulance', agents: ['dispatch', 'operator'],
+              role: 'بيقارن كل الوحدات ويختار الأسرع والمستشفى الأقرب، ومستني موافقة الإنسان قبل أي حركة.' },
+  corridor: { n: '05', name: 'الممر', en: 'CORRIDOR AGENT', acc: '#30D158', icon: 'route', agents: ['corridor'], phone: 'phone-1', follow: 'AMB-03',
+              role: 'بيفتح الطريق قدام الإسعاف: كل عربية قدامه بتسمع على موبايلها «افسح يمين».' },
+  evac:     { n: '06', name: 'الإخلاء', en: 'EVACUATION AGENT', acc: '#FFD60A', icon: 'exit', agents: ['evacuation'], phone: 'phone-2', follow: 'phone-2',
+              role: 'بيطلّع العربيات الداخلة على الخطر من أقرب مخرج آمن، بصوت مصري واضح.' },
+  orchestrator: { n: '07', name: 'المنسّق', en: 'ORCHESTRATOR', acc: '#E5E5EA', icon: 'brain', agents: ['orchestrator', 'operator'],
+              role: 'العقل اللي بيدير الكل: طريق اتقفل أو النت وقع؟ بيعيد التخطيط في ثانية.' },
+};
+const S = SCENES[SCENE];
+document.documentElement.style.setProperty('--acc', S.acc);
+$('cn').textContent = S.n; $('cen').textContent = S.en; $('name').textContent = S.name; $('tag').textContent = S.en; $('role').textContent = S.role;
+$('icon').innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="#000" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${ICON[S.icon]}</svg>`;
+
+/* ---------- camera feed (illustrated CCTV) ---------- */
+if (S.cam) {
+  const cam = document.createElement('section'); cam.className = 'cam glass';
+  cam.innerHTML = `
+  <svg class="scene" viewBox="0 0 1060 596" preserveAspectRatio="xMidYMid slice">
+    <defs>
+      <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#0b1020"/><stop offset=".55" stop-color="#1b1d2a"/><stop offset="1" stop-color="#2a2421"/></linearGradient>
+      <radialGradient id="glow" cx="50%" cy="60%" r="50%"><stop offset="0" stop-color="#ff8a2a" stop-opacity=".55"/><stop offset="1" stop-color="#ff8a2a" stop-opacity="0"/></radialGradient>
+      <linearGradient id="fl" x1="0" y1="1" x2="0" y2="0"><stop offset="0" stop-color="#ff3b1f"/><stop offset=".5" stop-color="#ff9f0a"/><stop offset="1" stop-color="#ffe27a"/></linearGradient>
+      <filter id="blur"><feGaussianBlur stdDeviation="6"/></filter><filter id="blur2"><feGaussianBlur stdDeviation="18"/></filter>
+    </defs>
+    <rect width="1060" height="596" fill="url(#sky)"/>
+    <path d="M330 250 L730 250 L1060 596 L0 596 Z" fill="#17181d"/>
+    <path d="M515 250 L545 250 L640 596 L420 596 Z" fill="#1d1e24"/>
+    <path class="lane" d="M530 255 L530 596" stroke="#e9e3c8" stroke-width="6" stroke-dasharray="40 40" opacity=".55" transform="skewX(-0)"/>
+    <path d="M330 250 L0 596" stroke="#5c5a4e" stroke-width="5"/><path d="M730 250 L1060 596" stroke="#5c5a4e" stroke-width="5"/>
+    <ellipse cx="560" cy="380" rx="420" ry="220" fill="url(#glow)"/>
+    <g class="smoke"><circle cx="560" cy="300" r="60" fill="#5a5a60" filter="url(#blur2)"/></g>
+    <g class="smoke b"><circle cx="600" cy="290" r="70" fill="#4a4a50" filter="url(#blur2)"/></g>
+    <g class="smoke c"><circle cx="520" cy="310" r="55" fill="#606066" filter="url(#blur2)"/></g>
+    <g transform="translate(395 330)">
+      <rect x="0" y="40" width="250" height="78" rx="38" fill="#c9ccd3"/><rect x="0" y="40" width="250" height="78" rx="38" fill="#000" opacity=".35"/>
+      <rect x="248" y="52" width="70" height="66" rx="10" fill="#9aa0ab"/><rect x="262" y="60" width="44" height="26" rx="5" fill="#1c2a3a"/>
+      <circle cx="40" cy="124" r="15" fill="#111"/><circle cx="95" cy="124" r="15" fill="#111"/><circle cx="205" cy="124" r="15" fill="#111"/><circle cx="290" cy="124" r="15" fill="#111"/>
+    </g>
+    <g filter="url(#blur)">
+      <path class="flame" d="M430 372 C420 320 470 300 455 240 C500 280 520 250 515 205 C560 260 600 250 590 300 C625 285 640 330 620 372 Z" fill="url(#fl)"/>
+      <path class="flame b" d="M480 372 C470 330 505 310 500 270 C530 300 560 290 555 255 C590 300 600 330 585 372 Z" fill="url(#fl)" opacity=".9"/>
+      <path class="flame c" d="M540 372 C540 330 570 320 565 290 C595 320 615 330 605 372 Z" fill="#ffe27a" opacity=".85"/>
+    </g>
+  </svg>
+  <div class="osd"><span>CAM-RR-24 · RING ROAD</span><span><span class="rec">●</span> REC <span id="clock"></span></span></div>
+  <div class="box" id="bTruck" style="left:380px;top:360px;width:345px;height:140px;border-color:#0A84FF"><span style="background:#0A84FF">truck 0.88</span></div>
+  <div class="box" id="bFire" style="left:410px;top:190px;width:250px;height:200px;border-color:#FF453A"><span style="background:#FF453A">fire 0.91</span></div>
+  <div class="box" id="bSmoke" style="left:470px;top:70px;width:230px;height:150px;border-color:#8E8E93"><span style="background:#C7C7CC">smoke 0.84</span></div>
+  <div class="scan" id="scan"></div>
+  <div class="verdict" id="verdict"><svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="#000" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.2 4.2L19 7"/></svg><span id="vtext"></span></div>`;
+  document.body.appendChild(cam);
+  fetch('/static/media/camera.mp4', { method: 'HEAD' }).then(r => {
+    if (!r.ok) return;
+    const v = document.createElement('video');
+    Object.assign(v, { src: '/static/media/camera.mp4', autoplay: true, muted: true, loop: true, playsInline: true });
+    v.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;object-fit:cover;filter:saturate(.9) contrast(1.05)';
+    cam.querySelector('svg.scene').replaceWith(v);
+    fetch('/static/media/camera.json').then(r => r.ok ? r.json() : null).then(j => {
+      if (!j) return;                       // {"bFire":[left,top,w,h], "bSmoke":[...], "bTruck":[...]} in px of the 1060x596 panel
+      for (const [id, [l, t, w, h]] of Object.entries(j)) Object.assign($(id).style, { left: l + 'px', top: t + 'px', width: w + 'px', height: h + 'px' });
+    });
+  });
+  setInterval(() => { $('clock').textContent = new Date().toLocaleTimeString('en-GB'); }, 500);
+}
+
+/* ---------- phone ---------- */
+if (S.phone) {
+  const ph = document.createElement('div'); ph.className = 'phone';
+  ph.innerHTML = `<iframe id="phoneFrame" src="/driver?vid=${S.phone}"></iframe>`;
+  document.body.appendChild(ph);
+  const cap = document.createElement('div'); cap.className = 'phone-cap'; cap.textContent = 'موبايل سواق حقيقي · ' + S.phone; document.body.appendChild(cap);
+}
+
+/* ---------- map ---------- */
+const C = { red: '#FF453A', green: '#30D158', yellow: '#FFD60A', teal: '#64D2FF', blue: '#0A84FF', purple: '#BF5AF2', gray: '#636366' };
+const fc = f => ({ type: 'FeatureCollection', features: f });
+const line = (c, p = {}) => ({ type: 'Feature', properties: p, geometry: { type: 'LineString', coordinates: c } });
+const pt = (lon, lat, p = {}) => ({ type: 'Feature', properties: p, geometry: { type: 'Point', coordinates: [lon, lat] } });
+const map = new maplibregl.Map({ container: 'map', center: [31.223, 30.102], zoom: 14, pitch: 0, interactive: false, fadeDuration: 0,
+  style: { version: 8, sources: { osm: { type: 'raster', tiles: ['https://tile.openstreetmap.org/{z}/{x}/{y}.png'], tileSize: 256 } },
+    layers: [{ id: 'bg', type: 'background', paint: { 'background-color': '#08090c' } },
+             { id: 'osm', type: 'raster', source: 'osm', paint: { 'raster-saturation': -1, 'raster-brightness-max': .24, 'raster-contrast': .15 } }] } });
+window.__map = map;
+let MAP = null, ready = false, incident = null, vehicles = [], seenThoughts = new Set(), zoneShown = false;
+const metersPx = ['interpolate', ['exponential', 2], ['zoom'], 10, 0.6, 20, 620];   // ≈ 80 m at Cairo's latitude
+
+map.on('load', async () => {
+  MAP = await fetch('/api/map').then(r => r.json());
+  map.addSource('roads', { type: 'geojson', data: fc(MAP.edges.map(e => line(e.coords))) });
+  map.addLayer({ id: 'roads-case', type: 'line', source: 'roads', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#000', 'line-width': ['interpolate', ['linear'], ['zoom'], 12, 6, 17, 30], 'line-opacity': .7 } });
+  map.addLayer({ id: 'roads', type: 'line', source: 'roads', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#2c2c2e', 'line-width': ['interpolate', ['linear'], ['zoom'], 12, 4, 17, 22] } });
+  for (const id of ['zone', 'grow', 'routes', 'corr', 'evac', 'closed', 'veh', 'ble', 'pois']) map.addSource(id, { type: 'geojson', data: fc([]) });
+  map.addLayer({ id: 'grow', type: 'fill', source: 'grow', paint: { 'fill-color': C.red, 'fill-opacity': .18 } });
+  map.addLayer({ id: 'grow-line', type: 'line', source: 'grow', paint: { 'line-color': C.red, 'line-width': 2 } });
+  map.addLayer({ id: 'zone', type: 'fill', source: 'zone', paint: { 'fill-color': C.red, 'fill-opacity': .15 } });
+  map.addLayer({ id: 'zone-glow', type: 'line', source: 'zone', paint: { 'line-color': C.red, 'line-width': 10, 'line-blur': 10, 'line-opacity': .4 } });
+  map.addLayer({ id: 'zone-line', type: 'line', source: 'zone', paint: { 'line-color': C.red, 'line-width': 1.6 } });
+  map.addLayer({ id: 'corr', type: 'line', source: 'corr', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': C.green, 'line-opacity': .28, 'line-width': ['interpolate', ['exponential', 2], ['zoom'], 12, 4, 17, 70] } });
+  map.addLayer({ id: 'evac', type: 'line', source: 'evac', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': C.yellow, 'line-width': 4, 'line-opacity': .9, 'line-dasharray': [1.2, 1] } });
+  map.addLayer({ id: 'routes-glow', type: 'line', source: 'routes', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': ['get', 'color'], 'line-width': 16, 'line-blur': 12, 'line-opacity': .5 } });
+  map.addLayer({ id: 'routes', type: 'line', source: 'routes', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': ['get', 'color'], 'line-width': 5 } });
+  map.addLayer({ id: 'closed', type: 'line', source: 'closed', paint: { 'line-color': C.red, 'line-width': 12, 'line-dasharray': [.7, .7] } });
+  map.addLayer({ id: 'pois', type: 'circle', source: 'pois', paint: { 'circle-radius': 9, 'circle-stroke-width': 3, 'circle-stroke-color': '#000',
+    'circle-color': ['match', ['get', 'kind'], 'hospital', C.blue, 'station', '#FF9F0A', 'exit', '#8E8E93', 'camera', C.purple, '#fff'] } });
+  map.addLayer({ id: 'ble', type: 'circle', source: 'ble', paint: { 'circle-radius': metersPx, 'circle-color': C.blue, 'circle-opacity': .18, 'circle-stroke-color': C.blue, 'circle-stroke-width': 2 } });
+  map.addLayer({ id: 'veh-halo', type: 'circle', source: 'veh', filter: ['any', ['in', ['get', 'kind'], ['literal', ['ambulance', 'fire_truck', 'tanker']]], ['get', 'is_phone'], ['==', ['get', 'state'], 'yielding']],
+    paint: { 'circle-radius': 22, 'circle-blur': .9, 'circle-opacity': .6,
+      'circle-color': ['case', ['get', 'is_phone'], C.purple, ['==', ['get', 'state'], 'yielding'], C.green, ['==', ['get', 'kind'], 'ambulance'], '#fff', C.red] } });
+  map.addLayer({ id: 'veh', type: 'circle', source: 'veh', paint: {
+    'circle-radius': ['case', ['get', 'is_phone'], 10, ['in', ['get', 'kind'], ['literal', ['ambulance', 'fire_truck']]], 11, ['==', ['get', 'kind'], 'tanker'], 13, 6],
+    'circle-color': ['case', ['get', 'is_phone'], C.purple, ['==', ['get', 'kind'], 'ambulance'], '#fff', ['==', ['get', 'kind'], 'fire_truck'], C.red,
+      ['match', ['get', 'state'], 'yielding', C.green, 'evacuating', C.yellow, 'queued', '#636366', 'burning', C.red, C.teal]],
+    'circle-stroke-width': 2.5, 'circle-stroke-color': '#000' } });
+  map.getSource('pois').setData(fc(MAP.pois.filter(p => p.kind !== 'exit' || ['evac', 'orchestrator'].includes(SCENE)).map(p => pt(p.lon, p.lat, p))));
+  ready = true;
+  initialCamera();
+  connect();
+});
+
+const camPoi = () => MAP.pois.find(p => p.kind === 'camera');
+function initialCamera() {
+  const c = camPoi();
+  if (S.cam) {
+    map.jumpTo({ center: [c.lon, c.lat], zoom: 15.4, pitch: 50, bearing: 40, padding: { left: 1100, right: 640 } });
+    const el = document.createElement('div'); el.className = 'campin'; new maplibregl.Marker({ element: el }).setLngLat([c.lon, c.lat]).addTo(map);
+  } else if (SCENE === 'triage') {
+    map.jumpTo({ center: [c.lon, c.lat], zoom: 15.2, pitch: 40, bearing: 30, padding: { right: 660 } });
+  } else if (SCENE === 'dispatch' || SCENE === 'orchestrator') {
+    const xs = MAP.edges.flatMap(e => e.coords);
+    const bb = xs.reduce((a, p) => [Math.min(a[0], p[0]), Math.min(a[1], p[1]), Math.max(a[2], p[0]), Math.max(a[3], p[1])], [180, 90, -180, -90]);
+    map.fitBounds([[bb[0], bb[1]], [bb[2], bb[3]]], { padding: { top: 150, bottom: 160, left: 120, right: 700 }, duration: 0, bearing: 0 });
+  } else {
+    map.jumpTo({ center: [c.lon, c.lat], zoom: 14.6, pitch: 45, padding: { left: 560, right: 660 } });
+  }
+}
+
+/* ---------- live data ---------- */
+function connect() {
+  const ws = new WebSocket(`ws://${location.host}/ws?role=dashboard`);
+  ws.onmessage = e => {
+    const m = JSON.parse(e.data);
+    if (m.type === 'hello') { m.state.thoughts.forEach(onThought); onIncident(m.state.incident); }
+    else if (m.type === 'agent.thought') onThought(m.thought);
+    else if (m.type === 'incident.update') onIncident(m.incident);
+    else if (m.type === 'sim.tick') onTick(m);
+  };
+}
+
+function typeInto(el, text, ms = 900) {
+  let i = 0; const step = Math.max(1, Math.ceil(text.length / (ms / 30)));
+  const t = setInterval(() => { i += step; el.textContent = text.slice(0, i); if (i >= text.length) clearInterval(t); }, 30);
+}
+function onThought(t) {
+  if (seenThoughts.has(t.id)) return; seenThoughts.add(t.id);
+  if (S.cam && t.agent === 'detection') setTimeout(showBoxes, 200);
+  if (SCENE === 'verify' && t.agent === 'verify') { verifyLater(t); return; }
+  if (!S.agents.includes(t.agent)) return;
+  addThought(t.text_ar);
+}
+function addThought(text) {
+  const box = $('thoughts');
+  [...box.children].forEach(c => c.classList.add('old'));
+  while (box.children.length >= 3) box.firstElementChild.remove();
+  const d = document.createElement('div'); d.className = 'thought'; box.appendChild(d); typeInto(d, text);
+}
+function chip(html) { const c = document.createElement('div'); c.className = 'chip'; c.innerHTML = html; $('chips').appendChild(c); }
+
+function showBoxes() { ['bTruck', 'bFire', 'bSmoke'].forEach((id, i) => setTimeout(() => $(id) && $(id).classList.add('on'), i * 260)); }
+function verifyLater(t) {
+  setTimeout(() => $('scan').classList.add('on'), 700);
+  setTimeout(() => {
+    const conf = Math.round((t.data.confidence || .91) * 100);
+    $('vtext').textContent = `اتأكد: تانك وقود بيولّع · ثقة ${conf}%`; $('verdict').classList.add('on');
+    addThought(t.text_ar);
+    chip(`المصدر: <b>${t.data.source === 'claude' ? 'Claude Vision' : 'قواعد YOLO'}</b>`); chip(`القرار: <b>حادثة حقيقية</b>`);
+  }, 3600);
+}
+
+let lastStatus = null, routesDrawn = false;
+function onIncident(inc) {
+  incident = inc; if (!ready) return;
+  if (!inc) { map.getSource('zone').setData(fc([])); map.getSource('routes').setData(fc([])); return; }
+  // triage: grow the isolation circle, then reveal the wind-shaped zone
+  if (inc.triage && !zoneShown && !S.cam) {
+    zoneShown = true;
+    if (SCENE === 'triage') growZone(inc); else map.getSource('zone').setData(fc([{ type: 'Feature', properties: {}, geometry: { type: 'Polygon', coordinates: [inc.triage.hazard_zone] } }]));
+  }
+  if (inc.dispatch && SCENE === 'dispatch' && !routesDrawn) { routesDrawn = true; drawPlan(inc); }
+  if (['dispatch', 'orchestrator'].includes(SCENE) && inc.dispatch) {
+    map.getSource('routes').setData(fc(inc.dispatch.units.filter(u => !u.arrived).map(u => line(u.route, { color: u.unit_type === 'ambulance' ? '#ffffff' : C.red }))));
+  }
+  map.getSource('closed').setData(fc((inc.closed_roads || []).map(c => line(c))));
+  if (SCENE === 'dispatch' && inc.status === 'awaiting_approval' && lastStatus !== inc.status) $('approve').classList.add('on');
+  if (inc.status === 'dispatched') $('approve').classList.remove('on');
+  lastStatus = inc.status;
+}
+
+function circle(lon, lat, r, n = 64) {
+  const out = []; for (let i = 0; i <= n; i++) { const a = i / n * 2 * Math.PI;
+    out.push([lon + (r * Math.sin(a)) / (111320 * Math.cos(lat * Math.PI / 180)), lat + (r * Math.cos(a)) / 110540]); } return out;
+}
+function growZone(inc) {
+  const T = inc.triage, t0 = performance.now();
+  map.easeTo({ zoom: 13.9, pitch: 35, duration: 2600, padding: { right: 660 } });
+  const anim = now => {
+    const k = Math.min(1, (now - t0) / 2600), e = 1 - Math.pow(1 - k, 3);
+    map.getSource('grow').setData(fc([{ type: 'Feature', properties: {}, geometry: { type: 'Polygon', coordinates: [circle(inc.lon, inc.lat, T.isolation_radius_m * e)] } }]));
+    if (k < 1) requestAnimationFrame(anim);
+    else setTimeout(() => {
+      map.getSource('grow').setData(fc([]));
+      map.getSource('zone').setData(fc([{ type: 'Feature', properties: {}, geometry: { type: 'Polygon', coordinates: [T.hazard_zone] } }]));
+    }, 700);
+  };
+  requestAnimationFrame(anim);
+  setTimeout(() => chip(`الخطورة <b>${T.severity}/5</b>`), 400);
+  setTimeout(() => chip(`نطاق العزل <b class="num">${Math.round(T.isolation_radius_m)} م</b>`), 1100);
+  setTimeout(() => chip(`الريح من <b class="num">${Math.round(T.wind.from_deg)}°</b>`), 2700);
+  setTimeout(() => chip(`القاعدة <b>ERG 128</b>`), 3300);
+}
+function drawPlan(inc) {
+  inc.dispatch.units.forEach((u, i) => setTimeout(() => {
+    const el = document.createElement('div'); el.className = 'eta';
+    const bg = u.unit_type === 'ambulance' ? '#fff' : C.red, fg = u.unit_type === 'ambulance' ? '#000' : '#fff';
+    el.innerHTML = `<span class="pill" style="background:${bg};color:${fg}"><span class="mono">${u.unit_id}</span> · ${(u.eta_s / 60).toFixed(1)} د</span>`;
+    new maplibregl.Marker({ element: el, anchor: 'bottom', offset: [0, -16] }).setLngLat(u.route[0]).addTo(map);
+  }, 300 + i * 350));
+  if (inc.dispatch.hospital) setTimeout(() => chip(`أقرب مستشفى <b>${inc.dispatch.hospital}</b>`), 1900);
+  setTimeout(() => chip(`الوحدات <b class="num">${inc.dispatch.units.length}</b>`), 1500);
+}
+
+function onTick(m) {
+  vehicles = m.vehicles; if (!ready) return;
+  map.getSource('veh').setData(fc(vehicles.map(v => pt(v.lon, v.lat, v))));
+  if (SCENE === 'corridor') {
+    const amb = vehicles.find(v => v.id === S.follow && v.state === 'responding');
+    map.getSource('corr').setData(fc(amb && amb.path ? [line(amb.path.slice(0, 16))] : []));
+    if (amb) map.easeTo({ center: [amb.lon, amb.lat], zoom: 16.1, pitch: 55, bearing: amb.heading, duration: 220, easing: t => t, padding: { left: 560, right: 660 } });
+  }
+  if (SCENE === 'evac' || SCENE === 'orchestrator') {
+    map.getSource('evac').setData(fc(vehicles.filter(v => v.state === 'evacuating' && v.path).map(v => line(v.path))));
+  }
+  if (SCENE === 'evac') {
+    const me = vehicles.find(v => v.id === S.follow);
+    if (me) map.easeTo({ center: [me.lon, me.lat], zoom: 15.4, pitch: 50, bearing: me.heading, duration: 220, easing: t => t, padding: { left: 560, right: 660 } });
+  }
+  if (SCENE === 'orchestrator') {
+    map.getSource('ble').setData(fc(m.network_down ? vehicles.filter(v => v.state === 'responding').map(v => pt(v.lon, v.lat)) : []));
+    if (m.network_down && !window.__bleChip) { window.__bleChip = true; chip('الشبكة واقعة · <b>BLE شغال</b>'); }
+  }
+}
+
+/* ---------- scripted operator click (dispatch scene) ---------- */
+window.pressApprove = async () => {
+  const b = $('approve').getBoundingClientRect(), cur = $('cursor');
+  cur.style.left = (b.left + b.width / 2 - 17) + 'px'; cur.style.top = (b.top + b.height / 2 - 17) + 'px';
+  await new Promise(r => setTimeout(r, 1100));
+  cur.classList.add('click'); $('approve').classList.add('pressed');
+  await fetch('/api/operator/approve', { method: 'POST' });
+  setTimeout(() => { cur.classList.remove('click'); cur.style.top = '110%'; }, 250);
+};
+</script>
+</body>
+</html>

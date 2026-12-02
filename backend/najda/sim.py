@@ -272,7 +272,11 @@ class Simulation:
                 rad = math.radians(v.heading + 90)
                 lat += 7 * math.cos(rad) / 110_540
                 lon += 7 * math.sin(rad) / (111_320 * math.cos(math.radians(lat)))
+            path = None
+            if v.state in ("evacuating", "responding") or v.is_phone:
+                ahead = self.remaining_route(v)[:40]
+                path = [[round(lon, 6), round(lat, 6)]] + [[round(self.G.nodes[n]["x"], 6), round(self.G.nodes[n]["y"], 6)] for n in ahead]
             out.append(VehicleSnap(id=v.id, kind=v.kind, lon=round(lon, 6), lat=round(lat, 6),
                                    heading=round(v.heading, 1), state=v.state,
-                                   is_phone=v.is_phone).model_dump())
+                                   is_phone=v.is_phone, path=path).model_dump(exclude_none=True))
         return out

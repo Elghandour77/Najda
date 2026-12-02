@@ -8,3 +8,4 @@ data/*.graphml
 vision/weights/
 vision/clips/
 vision/eval_clips/
+video/out/

@@ -135,6 +135,12 @@ def driver_page():
     return FileResponse(Path(__file__).parent / "static" / "driver.html")
 
 
+@app.get("/showcase")
+def showcase_page():
+    """Agent-by-agent scenes for the demo video: /showcase?scene=detect|verify|triage|dispatch|corridor|evac|orchestrator"""
+    return FileResponse(Path(__file__).parent / "static" / "showcase.html")
+
+
 @app.get("/cairo")
 def cairo_page():
     """Public driver app on the real map: search, best route, and routes that avoid live incidents."""
