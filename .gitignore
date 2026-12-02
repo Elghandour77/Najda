@@ -9,3 +9,6 @@ vision/weights/
 vision/clips/
 vision/eval_clips/
 video/out/
+backend/data/
+media/*.mp4
+backend/najda/static/media/camera*

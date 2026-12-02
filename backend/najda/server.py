@@ -205,6 +205,7 @@ def map_data():
     sc = places["scenario"]
     pois.append(pt(sc["incident_node"], sc["camera_id"], "camera"))
     return {"edges": edges, "pois": pois, "center": [world.sim.proj.lon0, world.sim.proj.lat0],
+            "real_roads": bool(G.graph.get("real")), "graph": G.graph.get("name"),
             "assumptions": {"baseline_report_delay_s": world.cfg.baseline_report_delay_s,
                             "congestion_factor": world.cfg.congestion_factor,
                             "corridor_factor": world.cfg.corridor_factor}}

@@ -141,7 +141,7 @@ const SCENES = {
               role: 'بيحدد الخطورة ونطاق الخطر من قواعد الطوارئ الدولية، ويمدّه مع اتجاه الريح.' },
   dispatch: { n: '04', name: 'الإرسال', en: 'DISPATCH AGENT', acc: '#0A84FF', icon: 'ambulance', agents: ['dispatch', 'operator'],
               role: 'بيقارن كل الوحدات ويختار الأسرع والمستشفى الأقرب، ومستني موافقة الإنسان قبل أي حركة.' },
-  corridor: { n: '05', name: 'الممر', en: 'CORRIDOR AGENT', acc: '#30D158', icon: 'route', agents: ['corridor'], phone: 'phone-1', follow: 'AMB-03',
+  corridor: { n: '05', name: 'الممر', en: 'CORRIDOR AGENT', acc: '#30D158', icon: 'route', agents: ['corridor'], phone: 'phone-1', follow: 'auto',
               role: 'بيفتح الطريق قدام الإسعاف: كل عربية قدامه بتسمع على موبايلها «افسح يمين».' },
   evac:     { n: '06', name: 'الإخلاء', en: 'EVACUATION AGENT', acc: '#FFD60A', icon: 'exit', agents: ['evacuation'], phone: 'phone-2', follow: 'phone-2',
               role: 'بيطلّع العربيات الداخلة على الخطر من أقرب مخرج آمن، بصوت مصري واضح.' },
@@ -198,7 +198,8 @@ if (S.cam) {
     v.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;object-fit:cover;filter:saturate(.9) contrast(1.05)';
     cam.querySelector('svg.scene').replaceWith(v);
     fetch('/static/media/camera.json').then(r => r.ok ? r.json() : null).then(j => {
-      if (!j) return;                       // {"bFire":[left,top,w,h], "bSmoke":[...], "bTruck":[...]} in px of the 1060x596 panel
+      if (!j) return;
+      if (j.annotated) { window.__annotated = true; document.querySelectorAll('.box').forEach(b => b.remove()); return; }   // the video already carries the model's real boxes                       // {"bFire":[left,top,w,h], "bSmoke":[...], "bTruck":[...]} in px of the 1060x596 panel
       for (const [id, [l, t, w, h]] of Object.entries(j)) Object.assign($(id).style, { left: l + 'px', top: t + 'px', width: w + 'px', height: h + 'px' });
     });
   });
@@ -218,10 +219,18 @@ const C = { red: '#FF453A', green: '#30D158', yellow: '#FFD60A', teal: '#64D2FF'
 const fc = f => ({ type: 'FeatureCollection', features: f });
 const line = (c, p = {}) => ({ type: 'Feature', properties: p, geometry: { type: 'LineString', coordinates: c } });
 const pt = (lon, lat, p = {}) => ({ type: 'Feature', properties: p, geometry: { type: 'Point', coordinates: [lon, lat] } });
+// Basemap: real satellite imagery by default (?basemap=dark for the plain dark map)
+const SAT = (P.get('basemap') || 'satellite') === 'satellite';
+const BASE = SAT
+  ? { type: 'raster', tileSize: 256, maxzoom: 19, attribution: 'Imagery © Esri, Maxar, Earthstar Geographics',
+      tiles: ['https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}'] }
+  : { type: 'raster', tileSize: 256, tiles: ['https://tile.openstreetmap.org/{z}/{x}/{y}.png'] };
+const BASE_PAINT = SAT ? { 'raster-saturation': -0.25, 'raster-brightness-max': .62, 'raster-contrast': .1 }
+                       : { 'raster-saturation': -1, 'raster-brightness-max': .24, 'raster-contrast': .15 };
 const map = new maplibregl.Map({ container: 'map', center: [31.223, 30.102], zoom: 14, pitch: 0, interactive: false, fadeDuration: 0,
-  style: { version: 8, sources: { osm: { type: 'raster', tiles: ['https://tile.openstreetmap.org/{z}/{x}/{y}.png'], tileSize: 256 } },
+  style: { version: 8, sources: { base: BASE },
     layers: [{ id: 'bg', type: 'background', paint: { 'background-color': '#08090c' } },
-             { id: 'osm', type: 'raster', source: 'osm', paint: { 'raster-saturation': -1, 'raster-brightness-max': .24, 'raster-contrast': .15 } }] } });
+             { id: 'base', type: 'raster', source: 'base', paint: BASE_PAINT }] } });
 window.__map = map;
 let MAP = null, ready = false, incident = null, vehicles = [], seenThoughts = new Set(), zoneShown = false;
 const metersPx = ['interpolate', ['exponential', 2], ['zoom'], 10, 0.6, 20, 620];   // ≈ 80 m at Cairo's latitude
@@ -231,6 +240,7 @@ map.on('load', async () => {
   map.addSource('roads', { type: 'geojson', data: fc(MAP.edges.map(e => line(e.coords))) });
   map.addLayer({ id: 'roads-case', type: 'line', source: 'roads', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#000', 'line-width': ['interpolate', ['linear'], ['zoom'], 12, 6, 17, 30], 'line-opacity': .7 } });
   map.addLayer({ id: 'roads', type: 'line', source: 'roads', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#2c2c2e', 'line-width': ['interpolate', ['linear'], ['zoom'], 12, 4, 17, 22] } });
+  if (SAT && MAP.real_roads) { map.setPaintProperty('roads-case', 'line-opacity', 0); map.setPaintProperty('roads', 'line-color', 'rgba(255,255,255,.18)'); map.setPaintProperty('roads', 'line-width', 2); }
   for (const id of ['zone', 'grow', 'routes', 'corr', 'evac', 'closed', 'veh', 'ble', 'pois']) map.addSource(id, { type: 'geojson', data: fc([]) });
   map.addLayer({ id: 'grow', type: 'fill', source: 'grow', paint: { 'fill-color': C.red, 'fill-opacity': .18 } });
   map.addLayer({ id: 'grow-line', type: 'line', source: 'grow', paint: { 'line-color': C.red, 'line-width': 2 } });
@@ -299,7 +309,17 @@ function onThought(t) {
   if (!S.agents.includes(t.agent)) return;
   addThought(t.text_ar);
 }
-function addThought(text) {
+// thoughts are queued so each one is readable on camera (>= 2.4 s); when the agents talk faster, keep the newest
+const queue = []; let lastShown = 0;
+function addThought(text) { queue.push(text); if (queue.length > 2) queue.splice(0, queue.length - 2); pump(); }
+function pump() {
+  const wait = 2400 - (performance.now() - lastShown);
+  if (!queue.length) return;
+  if (wait > 0) { clearTimeout(pump.t); pump.t = setTimeout(pump, wait); return; }
+  lastShown = performance.now(); showThought(queue.shift());
+  if (queue.length) { clearTimeout(pump.t); pump.t = setTimeout(pump, 2400); }
+}
+function showThought(text) {
   const box = $('thoughts');
   [...box.children].forEach(c => c.classList.add('old'));
   while (box.children.length >= 3) box.firstElementChild.remove();
@@ -307,7 +327,7 @@ function addThought(text) {
 }
 function chip(html) { const c = document.createElement('div'); c.className = 'chip'; c.innerHTML = html; $('chips').appendChild(c); }
 
-function showBoxes() { ['bTruck', 'bFire', 'bSmoke'].forEach((id, i) => setTimeout(() => $(id) && $(id).classList.add('on'), i * 260)); }
+function showBoxes() { if (window.__annotated) return; ['bTruck', 'bFire', 'bSmoke'].forEach((id, i) => setTimeout(() => $(id) && $(id).classList.add('on'), i * 260)); }
 function verifyLater(t) {
   setTimeout(() => $('scan').classList.add('on'), 700);
   setTimeout(() => {
@@ -374,7 +394,12 @@ function onTick(m) {
   vehicles = m.vehicles; if (!ready) return;
   map.getSource('veh').setData(fc(vehicles.map(v => pt(v.lon, v.lat, v))));
   if (SCENE === 'corridor') {
-    const amb = vehicles.find(v => v.id === S.follow && v.state === 'responding');
+    // follow the ambulance whose route passes closest to the phone (works on any road network)
+    const phone = vehicles.find(v => v.id === S.phone);
+    const d2 = (a, b) => (a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2;
+    const ambs = vehicles.filter(v => v.kind === 'ambulance' && v.state === 'responding' && v.path);
+    const amb = S.follow !== 'auto' ? vehicles.find(v => v.id === S.follow && v.state === 'responding')
+      : ambs.sort((a, b) => Math.min(...a.path.map(p => d2(p, [phone.lon, phone.lat]))) - Math.min(...b.path.map(p => d2(p, [phone.lon, phone.lat]))))[0];
     map.getSource('corr').setData(fc(amb && amb.path ? [line(amb.path.slice(0, 16))] : []));
     if (amb) map.easeTo({ center: [amb.lon, amb.lat], zoom: 16.1, pitch: 55, bearing: amb.heading, duration: 220, easing: t => t, padding: { left: 560, right: 660 } });
   }

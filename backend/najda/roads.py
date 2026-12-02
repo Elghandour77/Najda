@@ -29,10 +29,10 @@ N_MAIN = 40
 RAMP_EVERY = 8
 
 
-def _add_road(G: nx.DiGraph, u, v, name: str, speed_kph: float, two_way: bool = True):
+def _add_road(G: nx.DiGraph, u, v, name: str, speed_kph: float, two_way: bool = True, main: bool = False):
     lu, lv = G.nodes[u], G.nodes[v]
     length = haversine_m(lu["y"], lu["x"], lv["y"], lv["x"])
-    attrs = dict(length=length, speed_kph=speed_kph, name=name, closed=False, congestion=1.0)
+    attrs = dict(length=length, speed_kph=speed_kph, name=name, closed=False, congestion=1.0, main=main)
     G.add_edge(u, v, **attrs)
     if two_way:
         G.add_edge(v, u, **attrs)
@@ -49,7 +49,7 @@ def build_synthetic() -> nx.DiGraph:
         G.add_node(f"m{i}", y=lat, x=lon)
         G.add_node(f"s{i}", y=lat + off_lat, x=lon + off_lon)
     for i in range(N_MAIN - 1):
-        _add_road(G, f"m{i}", f"m{i+1}", "الطريق الدائري", 90)
+        _add_road(G, f"m{i}", f"m{i+1}", "الطريق الدائري", 90, main=True)
         _add_road(G, f"s{i}", f"s{i+1}", "طريق الخدمة", 50)
 
     exits = {}
@@ -89,6 +89,7 @@ def build_synthetic() -> nx.DiGraph:
         },
     }
     G.graph["name"] = "synthetic-ring-road"
+    G.graph["real"] = False
     return G
 
 
@@ -111,12 +112,14 @@ def load_graph(path: str) -> nx.DiGraph:
             speed = float(str(speed).strip("[]'\" ").split(",")[0])
         except ValueError:
             speed = 50.0
-        G.add_edge(u, v, length=length, speed_kph=speed, name=str(d.get("name", "")), closed=False, congestion=1.0)
+        G.add_edge(u, v, length=length, speed_kph=speed, name=str(d.get("name", "") or ""), closed=False, congestion=1.0,
+                   main=str(d.get("main", "False")).lower() in ("true", "1"))
     places_path = Path(path).with_suffix(".places.json")
     if not places_path.exists():
         raise FileNotFoundError(f"{places_path} missing: see scripts/fetch_graph.py")
     G.graph["places"] = json.loads(places_path.read_text(encoding="utf-8"))
     G.graph["name"] = Path(path).stem
+    G.graph["real"] = True
     return G
 
 

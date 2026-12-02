@@ -75,9 +75,11 @@ class Simulation:
         return [start]
 
     def _spawn_traffic(self, n: int):
-        road_nodes = [x for x in self.G.nodes if x[0] in "ms" and x[1:].isdigit()]
+        pois = {st["node"] for st in self.places["stations"].values()} | set(self.places["hospitals"].values())
+        road_nodes = [x for x in self.G.nodes if self.G.out_degree(x) > 0 and x not in pois]
+        main_nodes = [x for x in road_nodes if any(d.get("main") for _, _, d in self.G.out_edges(x, data=True))] or road_nodes
         for i in range(n):
-            start = self.rng.choice(road_nodes)
+            start = self.rng.choice(main_nodes if self.rng.random() < 0.7 else road_nodes)   # most traffic on the main road
             r = self._random_route(start)
             v = Vehicle(id=f"car-{i:02d}", kind="car", route=r, speed_ms=self.rng.uniform(11, 20))
             if len(r) > 1:
@@ -110,7 +112,7 @@ class Simulation:
         for u, v, d in self.G.edges(data=True):
             mid_lat = (self.G.nodes[u]["y"] + self.G.nodes[v]["y"]) / 2
             mid_lon = (self.G.nodes[u]["x"] + self.G.nodes[v]["x"]) / 2
-            if u[0] == "m" and v[0] == "m" and haversine_m(mid_lat, mid_lon, nd["y"], nd["x"]) < self.cfg.congestion_radius_m:
+            if d.get("main") and haversine_m(mid_lat, mid_lon, nd["y"], nd["x"]) < self.cfg.congestion_radius_m:
                 d["congestion"] = self.cfg.congestion_factor
         self._update_positions()
         return nd["y"], nd["x"]

@@ -53,7 +53,7 @@ async def close_on_route(orch: Orchestrator):
             continue
         rest = orch.sim.remaining_route(v)
         for a, b in zip(rest, rest[1:]):
-            if a.startswith("m") and b.startswith("m") and b != orch.sim.incident_node:
+            if orch.sim.G[a][b].get("main") and b != orch.sim.incident_node:
                 na, nb = orch.sim.G.nodes[a], orch.sim.G.nodes[b]
                 await orch.close_road((na["y"] + nb["y"]) / 2, (na["x"] + nb["x"]) / 2)
                 return

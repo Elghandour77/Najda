@@ -34,7 +34,7 @@ def _forward_weight(ctx: Ctx, heading: float, zone):
         if t is None:
             return None
         a, b = G.nodes[u], G.nodes[v]
-        if d.get("name") == G.graph.get("main_road_name", "الطريق الدائري") and \
+        if d.get("main") and \
                 angle_diff(bearing_deg(a["y"], a["x"], b["y"], b["x"]), heading) > 100:
             return None
         return t
@@ -63,11 +63,10 @@ def best_exit(ctx: Ctx, start: str, zone, heading: float | None = None) -> tuple
         if t >= best_t:
             continue
         # once off the highway, stay off it: no ramps back onto the main road
-        main = G.graph.get("main_road_name", "الطريق الدائري")
         base = roads.travel_time_weight(avoid=zone, proj=sim.proj, G=G)
 
-        def off_main(u, v, d, base=base, main=main):
-            if d.get("name") == main or str(d.get("name", "")).startswith("مخرج"):
+        def off_main(u, v, d, base=base):
+            if d.get("main") or str(d.get("name", "")).startswith("مخرج"):
                 return None
             return base(u, v, d)
         tail, tail_t = None, math.inf
