@@ -13,7 +13,14 @@ export function useNajda() {
   const vehicles = useRef([])
   const listeners = useRef(new Set())
 
-  useEffect(() => { get('/api/map').then(setMapData).catch(() => {}) }, [])
+  // The backend may still be starting when the page loads: keep retrying until the map arrives.
+  useEffect(() => {
+    let stop = false, timer
+    const load = () => get('/api/map').then(d => { if (!stop) setMapData(d) })
+      .catch(() => { if (!stop) timer = setTimeout(load, 1500) })
+    load()
+    return () => { stop = true; clearTimeout(timer) }
+  }, [])
 
   useEffect(() => {
     let ws, stop = false, retry
@@ -36,7 +43,7 @@ export function useNajda() {
           setAlerts(x => [...x.slice(-199), m.alert])
         } else if (m.type === 'reset') {
           setIncident(null); setThoughts([]); setAlerts([])
-          get('/api/map').then(setMapData)
+          get('/api/map').then(setMapData).catch(() => {})
         }
       }
     }

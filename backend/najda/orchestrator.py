@@ -59,9 +59,15 @@ class Orchestrator:
         self._node: str | None = None
         self._pipeline = self._build_pipeline()
         self._lock = asyncio.Lock()
+        self._dead = False          # set on reset: this orchestrator must stop talking to the dashboard
 
     # ------------------------------------------------------------- plumbing
+    def shutdown(self):
+        self._dead = True
+
     async def think(self, agent: str, text_ar: str, level: str = "info", data: dict | None = None):
+        if self._dead:
+            return
         data = dict(data or {})
         data.setdefault("sim_t", round(self.sim.t, 1))
         t = AgentThought(agent=agent, text_ar=text_ar, level=level, data=data)
@@ -69,13 +75,15 @@ class Orchestrator:
         await self.bus.publish({"type": "agent.thought", "thought": t.model_dump(mode="json")})
 
     async def deliver(self, alert: Alert):
+        if self._dead:
+            return
         self.alerts.append(alert)
         msg = {"type": "alert", "alert": alert.model_dump(mode="json")}
         await self.bus.publish(msg)                       # dashboard shows every alert
         await self.bus.to_vehicle(alert.vehicle_id, msg)  # the phone (if any) speaks it
 
     async def push_incident(self):
-        if self.incident:
+        if self.incident and not self._dead:
             await self.bus.publish({"type": "incident.update", "incident": self.incident.model_dump(mode="json")})
 
     @property
@@ -132,7 +140,18 @@ class Orchestrator:
             self._created_sim_t = self.sim.t
             await self.think("orchestrator", f"فتحت بلاغ {self.incident.incident_id}. بشغّل الوكلاء.", level="action")
             await self.push_incident()
-        result = await self._pipeline.ainvoke({"incident": self.incident})
+        try:
+            result = await self._pipeline.ainvoke({"incident": self.incident})
+        except Exception:
+            # Never leave a half-built incident behind: it would block every later trigger until reset.
+            log.exception("pipeline failed")
+            if not self._dead:
+                self.incident = None
+                await self.bus.publish({"type": "incident.update", "incident": None})
+                await self.think("orchestrator", "حصلت مشكلة في تشغيل الوكلاء. جرّب تشغيل السيناريو تاني.", level="warn")
+            return None
+        if self._dead:
+            return None
         self.incident = result["incident"]
         if self.incident.status == IncidentStatus.awaiting_approval and self.cfg.auto_approve:
             await self.approve(by="auto")

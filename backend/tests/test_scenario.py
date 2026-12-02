@@ -75,3 +75,26 @@ def test_evacuation_takes_an_exit_ahead_and_stays_off_the_highway():
     assert exit_idx > 10, "the exit must be ahead of where phone-1 started (m10), no U-turn"
     after = rest[ramp[0] + 1:]
     assert not any(n.startswith("m") for n in after), "after the ramp it stays on the service road"
+
+
+def test_pipeline_failure_frees_the_incident(monkeypatch):
+    from najda.agents import triage as triage_mod
+
+    async def boom(*a, **k):
+        raise RuntimeError("triage crashed")
+    monkeypatch.setattr(triage_mod, "triage", boom)
+    cfg = Config()
+    sim = Simulation(roads.build_synthetic(), cfg)
+    orch = Orchestrator(sim, MemoryBus(), cfg)
+    assert asyncio.run(orch.on_detection(orch.scripted_detection())) is None
+    assert orch.incident is None                      # the next trigger is not blocked
+    assert any("مشكلة" in t.text_ar for t in orch.thoughts)
+
+
+def test_shutdown_silences_an_old_orchestrator():
+    cfg = Config()
+    bus = MemoryBus()
+    orch = Orchestrator(Simulation(roads.build_synthetic(), cfg), bus, cfg)
+    orch.shutdown()
+    asyncio.run(orch.think("orchestrator", "x"))
+    assert bus.messages == []

@@ -7,6 +7,7 @@ import asyncio
 import json
 import logging
 import re
+import time
 
 from .config import Config
 from .models import HazardType, VlmVerdict
@@ -32,19 +33,20 @@ class LLM:
     def __init__(self, cfg: Config):
         self.cfg = cfg
         self.client = None
+        self._down_until = 0.0      # circuit breaker: after a failed call, skip the LLM for a while
         if cfg.anthropic_key:
             try:
                 from anthropic import AsyncAnthropic
-                self.client = AsyncAnthropic(api_key=cfg.anthropic_key)
+                self.client = AsyncAnthropic(api_key=cfg.anthropic_key, max_retries=0, timeout=cfg.llm_timeout_s)
             except Exception as e:  # pragma: no cover
                 log.warning("anthropic unavailable: %s", e)
 
     @property
     def online(self) -> bool:
-        return self.client is not None
+        return self.client is not None and time.monotonic() >= self._down_until
 
     async def _complete(self, system: str, content, max_tokens: int = 200) -> str | None:
-        if not self.client:
+        if not self.client or time.monotonic() < self._down_until:
             return None
         try:
             msg = await asyncio.wait_for(
@@ -53,7 +55,8 @@ class LLM:
                 timeout=self.cfg.llm_timeout_s)
             return "".join(b.text for b in msg.content if getattr(b, "type", "") == "text").strip()
         except Exception as e:
-            log.warning("LLM call failed, using fallback: %s", e)
+            log.warning("LLM call failed, using fallback for the next 60 s: %r", e)
+            self._down_until = time.monotonic() + 60
             return None
 
     async def narrate(self, agent: str, facts: dict, fallback: str) -> str:
@@ -63,7 +66,8 @@ class LLM:
         out = await self._complete(NARRATOR_SYSTEM,
                                    f"الوكيل: {agent}\nالحقائق: {json.dumps(facts, ensure_ascii=False)}\n"
                                    f"صياغة مقترحة: {fallback}", max_tokens=120)
-        return out.splitlines()[0] if out else fallback
+        lines = out.splitlines() if out else []
+        return lines[0].strip() if lines and lines[0].strip() else fallback
 
     async def verify_frame(self, jpeg_b64: str, yolo_labels: list[str]) -> VlmVerdict | None:
         if not self.client:

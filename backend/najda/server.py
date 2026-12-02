@@ -77,27 +77,32 @@ async def sim_loop():
     since_tick, since_bcast = 0.0, 0.0
     while True:
         await asyncio.sleep(dt)
-        step = dt * world.speed
-        world.sim.step(step)
-        since_tick += step
-        since_bcast += dt
-        if since_tick >= 1.0:
-            since_tick = 0.0
-            try:
-                await world.orch.tick()
-            except Exception:
-                log.exception("tick failed")
-        if since_bcast >= 1.0 / world.cfg.broadcast_hz:
-            since_bcast = 0.0
-            zone = (world.orch.incident.triage.hazard_zone
-                    if world.orch.incident and world.orch.incident.triage else None)
-            for vid in [k for k, socks in hub.vehicles.items() if socks]:
-                nav = world.sim.nav_state(vid, zone)
-                if nav:
-                    await hub.to_vehicle(vid, {"type": "nav", **nav})
-            await hub.publish({"type": "sim.tick", "t": round(world.sim.t, 1),
-                               "network_down": world.orch.network_down,
-                               "vehicles": world.sim.snapshot()})
+        try:   # one bad frame must never stop the simulation for the rest of the demo
+            step = dt * world.speed
+            world.sim.step(step)
+            since_tick += step
+            since_bcast += dt
+            if since_tick >= 1.0:
+                since_tick = 0.0
+                try:
+                    await world.orch.tick()
+                except Exception:
+                    log.exception("tick failed")
+            if since_bcast >= 1.0 / world.cfg.broadcast_hz:
+                since_bcast = 0.0
+                zone = (world.orch.incident.triage.hazard_zone
+                        if world.orch.incident and world.orch.incident.triage else None)
+                for vid in [k for k, socks in hub.vehicles.items() if socks]:
+                    nav = world.sim.nav_state(vid, zone)
+                    if nav:
+                        await hub.to_vehicle(vid, {"type": "nav", **nav})
+                await hub.publish({"type": "sim.tick", "t": round(world.sim.t, 1),
+                                   "network_down": world.orch.network_down,
+                                   "vehicles": world.sim.snapshot()})
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            log.exception("sim loop iteration failed, continuing")
 
 
 @asynccontextmanager
@@ -260,6 +265,7 @@ def speed(s: Speed):
 
 @app.post("/api/reset")
 async def reset():
+    world.orch.shutdown()          # a pipeline still running from the last take must not leak into the new one
     world.build()
     await hub.publish({"type": "reset"})
     return {"ok": True}
@@ -280,17 +286,17 @@ async def ws(websocket: WebSocket, role: str = "dashboard", vehicle_id: str | No
             raw = await websocket.receive_text()       # optional commands over the socket
             try:
                 msg = json.loads(raw)
-            except ValueError:
-                continue
-            kind = msg.get("type")
-            if kind == "operator.approve":
-                await world.orch.approve()
-            elif kind == "operator.close_road":
-                await world.orch.close_road(msg["lat"], msg["lon"])
-            elif kind == "operator.network":
-                await world.orch.set_network(bool(msg.get("down")))
-            elif kind == "scenario.trigger":
-                _run(world.orch.on_detection(world.orch.scripted_detection()))
+                kind = msg.get("type")
+                if kind == "operator.approve":
+                    await world.orch.approve()
+                elif kind == "operator.close_road":
+                    await world.orch.close_road(float(msg["lat"]), float(msg["lon"]))
+                elif kind == "operator.network":
+                    await world.orch.set_network(bool(msg.get("down")))
+                elif kind == "scenario.trigger":
+                    _run(world.orch.on_detection(world.orch.scripted_detection()))
+            except Exception:                          # a bad command must not drop the socket
+                log.exception("bad websocket command ignored")
     except WebSocketDisconnect:
         pass
     finally:
