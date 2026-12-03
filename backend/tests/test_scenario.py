@@ -16,7 +16,9 @@ def test_full_scenario_reaches_scene_and_warns_phones():
     kinds = {m["alert"]["kind"] for m in bus.vehicle_msgs.get("phone-1", [])}
     assert "yield_right" in kinds and "evacuate" in kinds
     agents = {t.agent for t in orch.thoughts}
-    assert {"detection", "verify", "triage", "dispatch", "corridor", "evacuation"} <= agents
+    assert {"detector", "commander", "tool", "corridor", "evacuation"} <= agents
+    tools = [t.data["tool"] for t in orch.thoughts if t.kind == "tool_call"]
+    assert tools.index("verify_frame") < tools.index("set_hazard_zone") < tools.index("propose_dispatch")
 
 
 def test_waits_for_human_approval():
@@ -52,7 +54,7 @@ def test_road_closure_reroutes_unit():
 
     orch, _ = asyncio.run(run_headless(150, actions={40.0: act}))
     assert closed["edges"]
-    assert any("أعدت التخطيط" in t.text_ar or "طريق الوحدات" in t.text_ar for t in orch.thoughts)
+    assert any(t.kind == "tool_call" and t.data["tool"] == "replan_routes" for t in orch.thoughts)
     assert orch.incident.status == IncidentStatus.on_scene
 
 
@@ -77,12 +79,12 @@ def test_evacuation_takes_an_exit_ahead_and_stays_off_the_highway():
     assert not any(n.startswith("m") for n in after), "after the ramp it stays on the service road"
 
 
-def test_pipeline_failure_frees_the_incident(monkeypatch):
-    from najda.agents import triage as triage_mod
+def test_commander_failure_frees_the_incident(monkeypatch):
+    from najda.tools import Toolbox
 
     async def boom(*a, **k):
-        raise RuntimeError("triage crashed")
-    monkeypatch.setattr(triage_mod, "triage", boom)
+        raise RuntimeError("tool crashed")
+    monkeypatch.setattr(Toolbox, "t_set_hazard_zone", boom)
     cfg = Config()
     sim = Simulation(roads.build_synthetic(), cfg)
     orch = Orchestrator(sim, MemoryBus(), cfg)
@@ -96,5 +98,5 @@ def test_shutdown_silences_an_old_orchestrator():
     bus = MemoryBus()
     orch = Orchestrator(Simulation(roads.build_synthetic(), cfg), bus, cfg)
     orch.shutdown()
-    asyncio.run(orch.think("orchestrator", "x"))
+    asyncio.run(orch.think("system", "x"))
     assert bus.messages == []

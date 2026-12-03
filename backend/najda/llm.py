@@ -1,94 +1,179 @@
-"""Thin wrapper around Claude. Every call has a deterministic fallback, so the demo never
-depends on the internet in the hall. Set ANTHROPIC_API_KEY to turn the LLM on.
+"""Model access for the Incident Commander.
+
+Two real back-ends, both called over plain HTTPS with httpx:
+  * Anthropic Messages API (ANTHROPIC_API_KEY)
+  * any OpenAI-compatible chat API (GEMINI_API_KEY uses Google's endpoint; OPENAI_API_KEY + NAJDA_LLM_BASE_URL
+    covers Groq, OpenRouter, a local Ollama, ...)
+
+Messages use one neutral format inside NAJDA:
+  {"role": "user", "content": str}
+  {"role": "assistant", "text": str, "tool_calls": [{"id", "name", "args"}], "raw": <provider message>}
+  {"role": "tool", "id": str, "name": str, "content": str}
+
+No key, or a failed call: `LLM.online` is False and the commander runs its scripted policy instead
+(and says so on the dashboard). Nothing in the demo silently pretends to be a model.
 """
 from __future__ import annotations
 
-import asyncio
 import json
 import logging
-import re
 import time
+import uuid
+from dataclasses import dataclass, field
+
+import httpx
 
 from .config import Config
-from .models import HazardType, VlmVerdict
 
 log = logging.getLogger("najda.llm")
 
-NARRATOR_SYSTEM = (
-    "أنت صوت تفكير نظام نجدة لإدارة طوارئ الطرق في مصر. "
-    "اكتب سطر واحد بالعامية المصرية الواضحة (أقل من 22 كلمة) بيوصف القرار اللي الوكيل خده وسببه، "
-    "بالأرقام اللي في الحقائق بس. ممنوع تخترع أرقام أو أماكن. من غير إيموجي ومن غير مقدمات."
-)
+GEMINI_BASE = "https://generativelanguage.googleapis.com/v1beta/openai"
 
-VERIFY_SYSTEM = (
-    "You verify road-camera alerts for an emergency system in Egypt. "
-    "Look at the frame and answer ONLY with JSON: "
-    '{"confirmed": bool, "hazard_type": "fuel_tanker_fire"|"vehicle_fire"|"collision"|"unknown", '
-    '"confidence": 0..1, "description_ar": "<one short Egyptian-Arabic sentence>"}. '
-    "confirmed=true only if you can see fire, heavy smoke, or a crash on the road."
-)
+
+@dataclass
+class Reply:
+    text: str = ""
+    tool_calls: list[dict] = field(default_factory=list)   # [{"id", "name", "args"}]
+    raw: dict | None = None                                 # provider message, echoed back verbatim
 
 
 class LLM:
     def __init__(self, cfg: Config):
         self.cfg = cfg
-        self.client = None
-        self._down_until = 0.0      # circuit breaker: after a failed call, skip the LLM for a while
-        if cfg.anthropic_key:
-            try:
-                from anthropic import AsyncAnthropic
-                self.client = AsyncAnthropic(api_key=cfg.anthropic_key, max_retries=0, timeout=cfg.llm_timeout_s)
-            except Exception as e:  # pragma: no cover
-                log.warning("anthropic unavailable: %s", e)
+        self.kind, self.key, self.base, self.model = cfg.llm_backend()
+        self._down_until = 0.0
+        self.last_error: str | None = None
+        self.calls = 0
+
+    # ------------------------------------------------------------------ state
+    @property
+    def configured(self) -> bool:
+        return self.kind != "none"
 
     @property
     def online(self) -> bool:
-        return self.client is not None and time.monotonic() >= self._down_until
+        return self.configured and time.monotonic() >= self._down_until
 
-    async def _complete(self, system: str, content, max_tokens: int = 200) -> str | None:
-        if not self.client or time.monotonic() < self._down_until:
+    @property
+    def label(self) -> str:
+        return f"{self.model}" if self.configured else "scripted policy (no model key)"
+
+    def _fail(self, e: Exception | str):
+        self.last_error = str(e)[:300]
+        log.warning("LLM call failed, commander falls back to its scripted policy for 60 s: %s", self.last_error)
+        self._down_until = time.monotonic() + 60
+
+    # ------------------------------------------------------------------ chat with tools
+    async def chat(self, system: str, messages: list[dict], tools: list[dict], max_tokens: int = 700) -> Reply | None:
+        if not self.online:
             return None
         try:
-            msg = await asyncio.wait_for(
-                self.client.messages.create(model=self.cfg.llm_model, max_tokens=max_tokens,
-                                            system=system, messages=[{"role": "user", "content": content}]),
-                timeout=self.cfg.llm_timeout_s)
-            return "".join(b.text for b in msg.content if getattr(b, "type", "") == "text").strip()
+            async with httpx.AsyncClient(timeout=self.cfg.llm_timeout_s) as c:
+                if self.kind == "anthropic":
+                    r = await self._anthropic(c, system, messages, tools, max_tokens)
+                else:
+                    r = await self._openai(c, system, messages, tools, max_tokens)
+            self.calls += 1
+            return r
         except Exception as e:
-            log.warning("LLM call failed, using fallback for the next 60 s: %r", e)
-            self._down_until = time.monotonic() + 60
+            self._fail(e)
             return None
 
-    async def narrate(self, agent: str, facts: dict, fallback: str) -> str:
-        """One Arabic line explaining an agent's decision. Falls back to the template."""
-        if not (self.cfg.narrate_with_llm and self.client):
-            return fallback
-        out = await self._complete(NARRATOR_SYSTEM,
-                                   f"الوكيل: {agent}\nالحقائق: {json.dumps(facts, ensure_ascii=False)}\n"
-                                   f"صياغة مقترحة: {fallback}", max_tokens=120)
-        lines = out.splitlines() if out else []
-        return lines[0].strip() if lines and lines[0].strip() else fallback
+    async def _anthropic(self, c, system, messages, tools, max_tokens) -> Reply:
+        out: list[dict] = []
+        for m in messages:
+            if m["role"] == "user":
+                out.append({"role": "user", "content": m["content"]})
+            elif m["role"] == "assistant":
+                blocks = ([{"type": "text", "text": m["text"]}] if m.get("text") else []) + [
+                    {"type": "tool_use", "id": t["id"], "name": t["name"], "input": t["args"]} for t in m["tool_calls"]]
+                out.append({"role": "assistant", "content": blocks or [{"type": "text", "text": "."}]})
+            else:   # tool result -> user turn of tool_result blocks (consecutive results share one turn)
+                block = {"type": "tool_result", "tool_use_id": m["id"], "content": m["content"]}
+                if out and out[-1]["role"] == "user" and isinstance(out[-1]["content"], list):
+                    out[-1]["content"].append(block)
+                else:
+                    out.append({"role": "user", "content": [block]})
+        body = {"model": self.model, "max_tokens": max_tokens, "system": system, "messages": out,
+                "tools": [{"name": t["name"], "description": t["description"], "input_schema": t["parameters"]}
+                          for t in tools]}
+        resp = await c.post("https://api.anthropic.com/v1/messages", json=body,
+                            headers={"x-api-key": self.key, "anthropic-version": "2023-06-01"})
+        resp.raise_for_status()
+        j = resp.json()
+        text = "".join(b.get("text", "") for b in j["content"] if b["type"] == "text").strip()
+        calls = [{"id": b["id"], "name": b["name"], "args": b.get("input") or {}}
+                 for b in j["content"] if b["type"] == "tool_use"]
+        return Reply(text=text, tool_calls=calls)
 
-    async def verify_frame(self, jpeg_b64: str, yolo_labels: list[str]) -> VlmVerdict | None:
-        if not self.client:
-            return None
-        content = [
-            {"type": "image", "source": {"type": "base64", "media_type": "image/jpeg", "data": jpeg_b64}},
-            {"type": "text", "text": f"YOLO labels on this frame: {yolo_labels}. Verify."},
-        ]
-        out = await self._complete(VERIFY_SYSTEM, content, max_tokens=200)
-        if not out:
-            return None
-        m = re.search(r"\{.*\}", out, re.S)
-        if not m:
+    async def _openai(self, c, system, messages, tools, max_tokens) -> Reply:
+        out: list[dict] = [{"role": "system", "content": system}]
+        for m in messages:
+            if m["role"] == "user":
+                out.append({"role": "user", "content": m["content"]})
+            elif m["role"] == "assistant":
+                if m.get("raw"):
+                    out.append(m["raw"])          # verbatim: keeps provider fields such as Gemini thought signatures
+                else:
+                    out.append({"role": "assistant", "content": m.get("text") or None,
+                                "tool_calls": [{"id": t["id"], "type": "function",
+                                                "function": {"name": t["name"], "arguments": json.dumps(t["args"])}}
+                                               for t in m["tool_calls"]] or None})
+            else:
+                out.append({"role": "tool", "tool_call_id": m["id"], "content": m["content"]})
+        body = {"model": self.model, "messages": out, "max_tokens": max_tokens,
+                "tools": [{"type": "function", "function": t} for t in tools]}
+        if self.base.startswith(GEMINI_BASE):
+            body["reasoning_effort"] = self.cfg.llm_reasoning
+        resp = await c.post(self.base.rstrip("/") + "/chat/completions", json=body,
+                            headers={"Authorization": f"Bearer {self.key}"})
+        if resp.status_code >= 400:
+            raise RuntimeError(f"HTTP {resp.status_code}: {resp.text[:300]}")
+        msg = resp.json()["choices"][0]["message"]
+        calls = []
+        for tc in msg.get("tool_calls") or []:
+            if not tc.get("id"):
+                tc["id"] = "call_" + uuid.uuid4().hex[:8]
+            try:
+                args = json.loads(tc["function"].get("arguments") or "{}")
+            except json.JSONDecodeError:
+                args = {}
+            calls.append({"id": tc["id"], "name": tc["function"]["name"], "args": args})
+        raw = {k: v for k, v in msg.items() if k in ("role", "content", "tool_calls", "extra_content")}
+        raw["role"] = "assistant"
+        return Reply(text=(msg.get("content") or "").strip(), tool_calls=calls, raw=raw)
+
+    # ------------------------------------------------------------------ vision (frame verification)
+    async def vision_json(self, system: str, prompt: str, jpeg_b64: str) -> dict | None:
+        """Ask the model about one camera frame; expects a JSON object back."""
+        if not self.online:
             return None
         try:
-            j = json.loads(m.group(0))
-            ht = j.get("hazard_type", "unknown")
-            return VlmVerdict(confirmed=bool(j.get("confirmed")),
-                              hazard_type=HazardType(ht) if ht in HazardType._value2member_map_ else HazardType.unknown,
-                              confidence=float(j.get("confidence", 0)),
-                              description_ar=str(j.get("description_ar", "")), source="claude")
-        except Exception as e:
-            log.warning("bad VLM json: %s (%s)", out, e)
+            async with httpx.AsyncClient(timeout=self.cfg.llm_timeout_s) as c:
+                if self.kind == "anthropic":
+                    body = {"model": self.model, "max_tokens": 300, "system": system, "messages": [{"role": "user", "content": [
+                        {"type": "image", "source": {"type": "base64", "media_type": "image/jpeg", "data": jpeg_b64}},
+                        {"type": "text", "text": prompt}]}]}
+                    resp = await c.post("https://api.anthropic.com/v1/messages", json=body,
+                                        headers={"x-api-key": self.key, "anthropic-version": "2023-06-01"})
+                    resp.raise_for_status()
+                    text = "".join(b.get("text", "") for b in resp.json()["content"] if b["type"] == "text")
+                else:
+                    body = {"model": self.model, "max_tokens": 400, "messages": [
+                        {"role": "system", "content": system},
+                        {"role": "user", "content": [{"type": "text", "text": prompt},
+                                                     {"type": "image_url", "image_url": {"url": "data:image/jpeg;base64," + jpeg_b64}}]}]}
+                    if self.base.startswith(GEMINI_BASE):
+                        body["reasoning_effort"] = self.cfg.llm_reasoning
+                    resp = await c.post(self.base.rstrip("/") + "/chat/completions", json=body,
+                                        headers={"Authorization": f"Bearer {self.key}"})
+                    if resp.status_code >= 400:
+                        raise RuntimeError(f"HTTP {resp.status_code}: {resp.text[:300]}")
+                    text = resp.json()["choices"][0]["message"].get("content") or ""
+            self.calls += 1
+            s, e = text.find("{"), text.rfind("}")
+            return json.loads(text[s:e + 1]) if s >= 0 and e > s else None
+        except Exception as e:      # a failed image call does not switch the commander off; verify falls back to rules
+            self.last_error = str(e)[:300]
+            log.warning("vision call failed: %s", self.last_error)
             return None

@@ -11,7 +11,7 @@ import uuid
 
 from pydantic import BaseModel, Field
 
-from .agents.triage import HAZARD_RULES
+from .capabilities.hazard import HAZARD_RULES
 from .geo import LocalProjection, hazard_zone
 from .models import HazardType, Wind
 

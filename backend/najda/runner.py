@@ -40,7 +40,7 @@ async def run_headless(seconds: float = 240, cfg: Config | None = None, trigger_
             await orch.tick()
         if verbose:
             for th in orch.thoughts[shown:]:
-                print(f"[t={th.data.get('sim_t', 0):6.1f}s] {th.agent:<12} {th.text_ar}")
+                print(f"[t={th.data.get('sim_t', 0):6.1f}s] {th.agent:<10} {th.kind:<11} {th.text_ar}")
             shown = len(orch.thoughts)
     return orch, bus
 

@@ -1,21 +1,23 @@
-"""The orchestrator: one brain that owns the incident and decides which agent runs when.
+"""The orchestrator: owns the simulation clock, the incident and the human controls.
 
-Decision pipeline (LangGraph):   verify ──confirmed?──> triage ──> plan_dispatch ──> (wait for human)
-                                    └── false alarm ──> END
-Live loop (every sim second):    corridor + evacuation agents, arrivals, re-planning on road closures.
+  events ──> Incident Commander (commander.py, one LLM agent with tools)
+  every simulated second ──> corridor controller + evacuation controller (deterministic, no LLM)
+  operator ──> approve dispatch / close a road / cut the network
+
+The orchestrator itself makes no decisions about the incident. It turns things that happen into events for
+the commander, executes the dispatch only after a human approves, and runs the two controllers.
 """
 from __future__ import annotations
 
 import asyncio
 import logging
-from typing import Protocol, TypedDict
+from typing import Protocol
 
-from langgraph.graph import END, StateGraph
-
-from . import roads
-from .agents import Ctx, corridor, detection, dispatch, evacuation, triage
-from .arabic import count_cars
+from . import corridor, evacuation, roads
+from .capabilities import dispatch as dsp
+from .commander import Commander
 from .config import Config
+from .ctx import Ctx
 from .llm import LLM
 from .models import (AgentThought, Alert, DetectionIn, HazardType, IncidentState, IncidentStatus, YoloBox)
 from .sim import Simulation
@@ -42,10 +44,6 @@ class MemoryBus:
         self.vehicle_msgs.setdefault(vehicle_id, []).append(msg)
 
 
-class PipelineState(TypedDict):
-    incident: IncidentState
-
-
 class Orchestrator:
     def __init__(self, sim: Simulation, bus: Bus, cfg: Config, llm: LLM | None = None, live_wind: bool = False):
         self.sim, self.bus, self.cfg = sim, bus, cfg
@@ -56,8 +54,8 @@ class Orchestrator:
         self.alerts: list[Alert] = []
         self.ctx = Ctx(sim=sim, llm=self.llm, cfg=cfg, think=self.think, send_alert=self.deliver)
         self._created_sim_t = 0.0
-        self._node: str | None = None
-        self._pipeline = self._build_pipeline()
+        self.incident_node: str | None = None
+        self.commander = Commander(self)
         self._lock = asyncio.Lock()
         self._dead = False          # set on reset: this orchestrator must stop talking to the dashboard
 
@@ -65,12 +63,12 @@ class Orchestrator:
     def shutdown(self):
         self._dead = True
 
-    async def think(self, agent: str, text_ar: str, level: str = "info", data: dict | None = None):
+    async def think(self, agent: str, text_ar: str, level: str = "info", data: dict | None = None, kind: str = "say"):
         if self._dead:
             return
         data = dict(data or {})
         data.setdefault("sim_t", round(self.sim.t, 1))
-        t = AgentThought(agent=agent, text_ar=text_ar, level=level, data=data)
+        t = AgentThought(agent=agent, text_ar=text_ar, level=level, data=data, kind=kind)
         self.thoughts.append(t)
         await self.bus.publish({"type": "agent.thought", "thought": t.model_dump(mode="json")})
 
@@ -90,72 +88,53 @@ class Orchestrator:
     def network_down(self) -> bool:
         return self.ctx.network_down
 
-    # ------------------------------------------------------------- pipeline
-    def _build_pipeline(self):
-        ctx = self.ctx
+    def target_node(self) -> str:
+        return self.sim.incident_node or self.incident_node or roads.nearest_node(self.sim.G, self.incident.lat, self.incident.lon)
 
-        async def verify_node(s: PipelineState):
-            inc = s["incident"]
-            inc.verdict = await detection.verify(ctx, inc)
-            inc.status = IncidentStatus.verified if inc.verdict.confirmed else IncidentStatus.false_alarm
-            if inc.verdict.confirmed:                     # the simulated world now has a fire + a queue
-                inc.lat, inc.lon = self.sim.trigger_incident(self._node)
-            await self.push_incident()
-            return {"incident": inc}
-
-        async def triage_node(s: PipelineState):
-            inc = s["incident"]
-            inc.triage = await triage.triage(ctx, inc, live_wind=self.live_wind)
-            inc.status = IncidentStatus.triaged
-            await self.push_incident()
-            return {"incident": inc}
-
-        async def plan_node(s: PipelineState):
-            inc = s["incident"]
-            inc.dispatch = await dispatch.propose(ctx, inc)
-            inc.status = IncidentStatus.awaiting_approval
-            await self.push_incident()
-            return {"incident": inc}
-
-        g = StateGraph(PipelineState)
-        g.add_node("verify", verify_node)
-        g.add_node("triage", triage_node)
-        g.add_node("plan_dispatch", plan_node)
-        g.set_entry_point("verify")
-        g.add_conditional_edges("verify", lambda s: "triage" if s["incident"].verdict.confirmed else END,
-                                {"triage": "triage", END: END})
-        g.add_edge("triage", "plan_dispatch")
-        g.add_edge("plan_dispatch", END)
-        return g.compile()
+    async def _event(self, text: str):
+        """Hand an event to the commander. A failure never leaves a half-built incident behind."""
+        try:
+            await self.commander.handle(text)
+        except Exception:
+            log.exception("commander failed on %s", text[:40])
+            if not self._dead:
+                await self.think("system", "حصلت مشكلة في تشغيل الـ Commander. جرّب تاني.", level="warn")
+            return False
+        return True
 
     # --------------------------------------------------------------- inputs
     async def on_detection(self, det: DetectionIn) -> IncidentState | None:
         async with self._lock:
-            if self.incident and self.incident.status not in (IncidentStatus.false_alarm,):
-                await self.think("orchestrator", f"إشارة تانية من {det.camera_id} لنفس الحادثة، متابعين.")
+            labels = "، ".join(f"{b.label} {b.conf:.0%}" for b in det.boxes) or "إشارة"
+            if self.incident and self.incident.status != IncidentStatus.false_alarm:
+                await self.think("detector", f"{det.camera_id}: {labels}. نفس الحادثة المفتوحة.", kind="event")
                 return self.incident
-            self._node = roads.nearest_node(self.sim.G, det.lat, det.lon, exclude_prefix=("st_", "hosp_"))
-            n = self.sim.G.nodes[self._node]
+            self.incident_node = roads.nearest_node(self.sim.G, det.lat, det.lon, exclude_prefix=("st_", "hosp_"))
+            n = self.sim.G.nodes[self.incident_node]
             self.incident = IncidentState(lat=n["y"], lon=n["x"], camera_id=det.camera_id, detection=det)
+            self.commander = Commander(self)          # one conversation per incident
             self._created_sim_t = self.sim.t
-            await self.think("orchestrator", f"فتحت بلاغ {self.incident.incident_id}. بشغّل الوكلاء.", level="action")
+            await self.think("detector", f"YOLO على {det.camera_id}: {labels}. بصحّي الـ Commander.", kind="event",
+                             data={"camera_id": det.camera_id, "boxes": [b.model_dump() for b in det.boxes]})
             await self.push_incident()
-        try:
-            result = await self._pipeline.ainvoke({"incident": self.incident})
-        except Exception:
-            # Never leave a half-built incident behind: it would block every later trigger until reset.
-            log.exception("pipeline failed")
-            if not self._dead:
-                self.incident = None
-                await self.bus.publish({"type": "incident.update", "incident": None})
-                await self.think("orchestrator", "حصلت مشكلة في تشغيل الوكلاء. جرّب تشغيل السيناريو تاني.", level="warn")
-            return None
+        boxes = ", ".join(f"{b.label} {b.conf:.2f}" for b in det.boxes) or "none"
+        ok = await self._event(
+            f"EVENT camera_alert: camera {det.camera_id} on {self._road_name()} reported [{boxes}]. "
+            f"Key frame {'available' if det.frame_jpeg_b64 else 'not available'}. Incident {self.incident.incident_id}.")
         if self._dead:
             return None
-        self.incident = result["incident"]
+        if not ok and self.incident and self.incident.status in (IncidentStatus.detected, IncidentStatus.verified,
+                                                                 IncidentStatus.triaged):
+            self.incident = None
+            await self.bus.publish({"type": "incident.update", "incident": None})
+            return None
         if self.incident.status == IncidentStatus.awaiting_approval and self.cfg.auto_approve:
             await self.approve(by="auto")
         return self.incident
+
+    def _road_name(self) -> str:
+        names = [d.get("name") for _, _, d in self.sim.G.edges(self.incident_node, data=True) if d.get("name")]
+        return names[0] if names else "the ring road"
 
     def scripted_detection(self) -> DetectionIn:
         """The demo scenario: a fuel tanker on fire in front of camera CAM-RR-24."""
@@ -170,17 +149,16 @@ class Orchestrator:
         inc = self.incident
         if not inc or inc.status != IncidentStatus.awaiting_approval:
             return
-        dispatch.execute(self.ctx, inc)
+        dsp.execute(self.sim, self.cfg, inc, self.target_node())
         inc.dispatch.approved = True
         inc.dispatch.approved_at = self.sim.t
         inc.status = IncidentStatus.dispatched
-        inc.metrics = dispatch.compute_metrics(self.ctx, inc, self.sim.t - self._created_sim_t)
-        who = "المشغّل وافق" if by == "operator" else "موافقة تلقائية (وضع التجربة)"
-        await self.think("operator", f"{who}. الوحدات اتحركت.", level="action")
-        if inc.dispatch.hospital:
-            await self.think("dispatch", f"بعت تنبيه مسبق لـ {inc.dispatch.hospital}: حالات حروق وإصابات جاية.",
-                             level="action")
+        inc.metrics = dsp.compute_metrics(self.sim, self.cfg, inc, self.sim.t - self._created_sim_t)
+        who = "المشغّل وافق على الخطة" if by == "operator" else "موافقة تلقائية (وضع الاختبار)"
+        await self.think("operator", f"{who}. الوحدات اتحركت، والـ controllers بدأوا.", level="action", kind="event")
         await self.push_incident()
+        await self._event("EVENT dispatch_approved by the operator. Units are moving; the corridor and evacuation "
+                          "controllers are now running.")
 
     async def close_road(self, lat: float, lon: float):
         u, v = roads.nearest_edge(self.sim.G, lat, lon, self.sim.proj)
@@ -188,19 +166,23 @@ class Orchestrator:
         coords = roads.route_coords(self.sim.G, [u, v])
         if self.incident:
             self.incident.closed_roads.append(coords)
-        await self.think("operator", f"طريق اتقفل ({self.sim.G[u][v].get('name', '')}).", level="warn",
-                         data={"edge": coords})
-        await self.replan()
+        name = self.sim.G[u][v].get("name", "") or "طريق"
+        await self.think("operator", f"قفلت طريق ({name}).", level="warn", data={"edge": coords}, kind="event")
+        if self.incident and self.incident.status in (IncidentStatus.dispatched, IncidentStatus.on_scene):
+            await self._event(f"EVENT road_closed: the operator closed a segment of {name}. Units may be affected.")
 
     async def set_network(self, down: bool):
         self.ctx.network_down = down
-        await self.think("orchestrator", "الشبكة وقعت. التحذيرات هتوصل بالبلوتوث من الإسعاف نفسه."
-                         if down else "الشبكة رجعت.", level="warn")
+        await self.think("system", "شبكة الموبايل وقعت." if down else "شبكة الموبايل رجعت.", level="warn", kind="event")
+        if self.incident and self.incident.status in (IncidentStatus.dispatched, IncidentStatus.on_scene):
+            await self._event("EVENT network_down: the mobile network is down in the area." if down
+                              else "EVENT network_up: the mobile network is back.")
 
-    async def replan(self):
+    async def replan_routes(self) -> tuple[list[tuple[str, float, float]], int]:
+        """Used by the commander's replan_routes tool."""
         inc = self.incident
         if not inc or inc.status not in (IncidentStatus.dispatched, IncidentStatus.on_scene):
-            return
+            return [], 0
         G, changed = self.sim.G, []
         for u in inc.dispatch.units:
             v = self.sim.vehicles[u.unit_id]
@@ -209,21 +191,17 @@ class Orchestrator:
             nxt = self.sim.next_node(v)
             path = roads.route(G, nxt, v.route[-1], emergency=True, corridor=True,
                                corridor_factor=self.cfg.corridor_factor)
+            old_eta = roads.route_time_s(G, self.sim.remaining_route(v), emergency=True, corridor=True,
+                                         corridor_factor=self.cfg.corridor_factor)
             if path and path != self.sim.remaining_route(v):
-                old_eta = u.eta_s
                 self.sim.reroute(v.id, path)
                 u.route = roads.route_coords(G, v.route[v.seg:])
                 u.eta_s = round(roads.route_time_s(G, path, emergency=True, corridor=True,
                                                    corridor_factor=self.cfg.corridor_factor), 1)
                 changed.append((u.unit_id, old_eta, u.eta_s))
         n_evac = await evacuation.replan(self.ctx, inc)
-        if not changed and n_evac:
-            await self.think("orchestrator", f"طريق الوحدات زي ما هو. عدّلت طريق {count_cars(n_evac)} من اللي بيخرجوا.")
-        if changed:
-            txt = "، ".join(f"{uid} على طريق تاني (الوصول {new/60:.1f} دقيقة)" for uid, _, new in changed)
-            await self.think("orchestrator", f"أعدت التخطيط: {txt}" + (f"، و{count_cars(n_evac)} من اللي بيخرجوا اتعدّل طريقهم." if n_evac else "."),
-                             level="action")
         await self.push_incident()
+        return changed, n_evac
 
     # ------------------------------------------------------------- live loop
     async def tick(self):
@@ -241,7 +219,7 @@ class Orchestrator:
                 inc.status = IncidentStatus.on_scene
                 if inc.metrics:
                     inc.metrics.actual_arrival_s = round(self.sim.t - self._created_sim_t, 1)
-            await self.think("orchestrator", f"{u.unit_id} وصلت موقع الحادثة.", level="action")
+            await self.think("system", f"{u.unit_id} وصلت موقع الحادثة.", level="action", kind="event")
         if arrived:
             await self.push_incident()
 

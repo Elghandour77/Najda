@@ -3,11 +3,11 @@ from __future__ import annotations
 
 import math
 
-from .. import roads
-from ..arabic import count_cars
-from ..geo import haversine_m
-from ..models import Alert, AlertKind, IncidentState
-from . import Ctx
+from . import roads
+from .arabic import count_cars
+from .geo import haversine_m
+from .models import Alert, AlertKind, IncidentState
+from .ctx import Ctx
 
 
 def _rounded(m: float) -> int:
@@ -25,7 +25,7 @@ def _ramp_end(G, exit_node: str, exit_name: str) -> str | None:
 def _forward_weight(ctx: Ctx, heading: float, zone):
     """Travel time, but never through the hazard zone and never back against the car's own heading
     on the same road (no U-turns on a highway)."""
-    from ..geo import angle_diff, bearing_deg
+    from .geo import angle_diff, bearing_deg
     G, proj = ctx.sim.G, ctx.sim.proj
     base = roads.travel_time_weight(avoid=zone, proj=proj, G=G)
 

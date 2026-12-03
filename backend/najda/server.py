@@ -180,7 +180,9 @@ def live_positions():
 
 @app.get("/api/health")
 def health():
-    return {"ok": True, "llm": world.orch.llm.online, "graph": world.sim.G.graph.get("name")}
+    llm = world.orch.llm
+    return {"ok": True, "commander": "llm" if llm.online else "scripted", "model": llm.label,
+            "llm_calls": llm.calls, "llm_error": llm.last_error, "graph": world.sim.G.graph.get("name")}
 
 
 @app.get("/api/map")

@@ -6,10 +6,10 @@ When the network is down, only cars inside BLE range of the unit hear it (the be
 """
 from __future__ import annotations
 
-from ..arabic import count_cars
-from ..geo import angle_diff, bearing_deg
-from ..models import Alert, AlertKind, IncidentState
-from . import Ctx
+from .arabic import count_cars
+from .geo import angle_diff, bearing_deg
+from .models import Alert, AlertKind, IncidentState
+from .ctx import Ctx
 
 UNIT_AR = {"ambulance": "عربية إسعاف", "fire_truck": "عربية مطافي"}
 

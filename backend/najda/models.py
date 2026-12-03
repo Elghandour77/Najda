@@ -52,8 +52,14 @@ class AlertKind(str, Enum):
     hazard_ahead = "hazard_ahead"    # generic warning
 
 
-AgentName = Literal["detection", "verify", "triage", "dispatch", "corridor",
-                    "evacuation", "orchestrator", "operator"]
+# Who wrote a line in the dashboard's activity feed.
+#   detector   - the YOLO camera model (perception, not an agent)
+#   commander  - the Incident Commander, the one LLM agent (its own words and its tool calls)
+#   tool       - the result a tool returned to the commander
+#   corridor / evacuation - the two real-time controllers (deterministic, every second, no LLM)
+#   operator   - the human in the operations room
+#   system     - the platform itself (network state, resets, errors)
+AgentName = Literal["detector", "commander", "tool", "corridor", "evacuation", "operator", "system"]
 
 
 # --------------------------------------------------------------------------- #
@@ -80,7 +86,7 @@ class VlmVerdict(BaseModel):
     hazard_type: HazardType = HazardType.unknown
     confidence: float = 0.0
     description_ar: str = ""
-    source: Literal["claude", "rule"] = "rule"
+    source: Literal["vision_model", "rule"] = "rule"
 
 
 # --------------------------------------------------------------------------- #
@@ -135,6 +141,7 @@ class AgentThought(BaseModel):
     agent: AgentName
     text_ar: str
     level: Literal["info", "action", "warn"] = "info"
+    kind: Literal["say", "tool_call", "tool_result", "event"] = "say"
     data: dict = Field(default_factory=dict)
 
 
