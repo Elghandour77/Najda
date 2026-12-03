@@ -6,6 +6,8 @@ import Toolbar from './components/Toolbar.jsx'
 import Metrics from './components/Metrics.jsx'
 import Island from './components/Island.jsx'
 import Legend from './components/Legend.jsx'
+import ReplayGuide from './components/ReplayGuide.jsx'
+import { REPLAY } from './api'
 
 export default function App() {
   const s = useNajda()
@@ -24,6 +26,7 @@ export default function App() {
       <Sidebar thoughts={s.thoughts} alerts={s.alerts} />
       <Legend />
       <Toolbar incident={s.incident} net={s.net} closeMode={closeMode} setCloseMode={setCloseMode} />
+      {REPLAY && <ReplayGuide incident={s.incident} />}
       {closeMode && <div className="hint glass">اضغط على الطريق اللي عايز تقفله</div>}
     </div>
   )

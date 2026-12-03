@@ -12,10 +12,25 @@ perception model, and the corridor and evacuation controllers are deterministic 
 
 ![architecture](docs/architecture.png)
 
+**Web demo (no install):** https://elghandour77.github.io/Najda/ — the real operations-room dashboard replaying one
+recorded run with Gemini 3.5 Flash as the commander (`video/record_replay.py`). Press **تشغيل السيناريو**, wait for the
+plan, press **موافقة على الإرسال**. Every step plays at its recorded time; after approval the simulation runs ×3.
+Closing a road and cutting the network need the live version below.
+
 ## Model key
 Put one key in `najda/.env` (never commit it): `GEMINI_API_KEY=...` (free at aistudio.google.com) or `ANTHROPIC_API_KEY=...`.
 Without a key the commander runs a scripted policy that calls the same tools, and the dashboard says so.
 Windows: `setup_windows.bat` (install + key check + real roads), then `record_demo.bat` (records the demo clips).
+
+## Telegram alerts (optional)
+Add a bot from @BotFather and the ops group's chat id to `najda/.env`:
+```
+TELEGRAM_BOT_TOKEN=123456:ABC...
+TELEGRAM_CHAT_ID=-100...
+```
+Test it: `cd backend && python scripts/check_telegram.py`. During an incident the group gets one message per stage:
+confirmed (with the camera frame and a map link), false alarm, plan waiting for approval, approved, first unit on scene.
+Approval itself stays in the operations room. Code: `backend/najda/notify.py`.
 
 ## Run the demo (2 minutes)
 Needs Python 3.11+ and Node 18+.
@@ -34,6 +49,9 @@ route (OpenStreetMap + OSRM), and NAJDA re-routes you around any live incident z
 - Phone GPS only works over https. For a real drive: `npx localtunnel --port 8000` (or `cloudflared tunnel --url http://localhost:8000`)
   and open the https link + `/cairo` on the phone.
 - Operators can add live incidents: `POST /api/live/incidents {"lat":..,"lon":..}`.
+
+`run.sh` / `run.bat` use the real Ring Road map in `backend/data/real_road.graphml` (© OpenStreetMap contributors, ODbL),
+built with `backend/scripts/build_real_road.py`.
 
 Headless (no browser): `cd backend && python -m najda.runner --close-road`
 Tests: `cd backend && python -m pytest`

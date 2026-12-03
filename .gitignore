@@ -9,7 +9,9 @@ vision/weights/
 vision/clips/
 vision/eval_clips/
 video/out/
-backend/data/
+backend/data/*
+!backend/data/real_road.graphml
+!backend/data/real_road.places.json
 media/*.mp4
 backend/najda/static/media/camera*
 vision/*.pt

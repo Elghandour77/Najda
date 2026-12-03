@@ -3,6 +3,8 @@
 set -e
 cd "$(dirname "$0")"
 [ -f .env ] && set -a && . ./.env && set +a
+# real Ring Road map (OpenStreetMap) if present, else the synthetic road
+[ -f backend/data/real_road.graphml ] && export NAJDA_GRAPH_PATH="${NAJDA_GRAPH_PATH:-$PWD/backend/data/real_road.graphml}"
 python3 -m pip install -q -r backend/requirements.txt
 (cd dashboard && [ -d node_modules ] || npm install)
 (cd backend && python3 -m uvicorn najda.server:app --host 0.0.0.0 --port 8000) &

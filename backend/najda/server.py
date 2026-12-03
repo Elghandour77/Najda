@@ -191,7 +191,8 @@ def favicon():
 def health():
     llm = world.orch.llm
     return {"ok": True, "commander": "llm" if llm.online else "scripted", "model": llm.label,
-            "llm_calls": llm.calls, "llm_error": llm.last_error, "graph": world.sim.G.graph.get("name")}
+            "llm_calls": llm.calls, "llm_error": llm.last_error, "graph": world.sim.G.graph.get("name"),
+            "telegram": world.orch.telegram.enabled, "telegram_error": world.orch.telegram.last_error}
 
 
 @app.get("/api/map")

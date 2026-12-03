@@ -19,6 +19,7 @@ from .commander import Commander
 from .config import Config
 from .ctx import Ctx
 from .llm import LLM
+from .notify import Telegram
 from .models import (AgentThought, Alert, DetectionIn, HazardType, IncidentState, IncidentStatus, YoloBox)
 from .sim import Simulation
 
@@ -60,6 +61,7 @@ class Orchestrator:
         self._turn = asyncio.Lock()        # one commander turn at a time (it keeps one conversation)
         self.background_events = False      # server: operator clicks return at once, the commander thinks after
         self._tasks: set[asyncio.Task] = set()
+        self.telegram = Telegram.from_env()  # off unless TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID are set
         self._dead = False          # set on reset: this orchestrator must stop talking to the dashboard
 
     # ------------------------------------------------------------- plumbing
@@ -86,6 +88,7 @@ class Orchestrator:
     async def push_incident(self):
         if self.incident and not self._dead:
             await self.bus.publish({"type": "incident.update", "incident": self.incident.model_dump(mode="json")})
+            self.telegram.on_incident(self.incident)
 
     @property
     def network_down(self) -> bool:

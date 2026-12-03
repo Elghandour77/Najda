@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { WS, get } from './api'
+import { WS, Socket, get } from './api'
 
 // One WebSocket, all live state. Vehicles live in a ref (5 Hz) to avoid re-rendering React that often.
 export function useNajda() {
@@ -25,7 +25,7 @@ export function useNajda() {
   useEffect(() => {
     let ws, stop = false, retry
     const connect = () => {
-      ws = new WebSocket(WS)
+      ws = new Socket(WS)
       ws.onopen = () => setConnected(true)
       ws.onclose = () => { setConnected(false); if (!stop) retry = setTimeout(connect, 1500) }
       ws.onmessage = e => {

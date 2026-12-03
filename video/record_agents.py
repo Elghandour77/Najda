@@ -75,9 +75,9 @@ SCENES = [
     ("dispatch", "auto",     [("sleep", 1), ("trigger",), ("until_status", "awaiting_approval", 120), ("sleep", 4), ("press",),
                               ("until_tool", "notify_hospital", 60), ("sleep", 6)]),
     ("corridor", "scripted", [("sleep", 1), ("go",), ("sleep", 1), ("trigger",), ("until_status", "awaiting_approval", 30),
-                              ("approve",), ("sleep", 22)]),
+                              ("approve",), ("sleep", 30)]),
     ("evac",     "scripted", [("sleep", 1), ("go",), ("sleep", 1), ("trigger",), ("until_status", "awaiting_approval", 30),
-                              ("approve",), ("sleep", 22)]),
+                              ("approve",), ("sleep", 30)]),
     ("replan",   "auto",     [("sleep", 1), ("trigger",), ("until_status", "awaiting_approval", 120), ("approve",), ("sleep", 5),
                               ("close",), ("until_tool", "replan_routes", 60), ("sleep", 7), ("netdown",), ("sleep", 10)]),
 ]
