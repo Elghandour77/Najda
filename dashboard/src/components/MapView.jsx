@@ -2,14 +2,20 @@ import React, { useEffect, useRef } from 'react'
 import maplibregl from 'maplibre-gl'
 import { post } from '../api'
 
+// Basemap: satellite imagery of the real place (default), or ?base=dark for the plain dark street map.
+const SAT = new URLSearchParams(location.search).get('base') !== 'dark'
 const STYLE = {
   version: 8,
   glyphs: 'https://demotiles.maplibre.org/font/{fontstack}/{range}.pbf',
-  sources: { osm: { type: 'raster', tiles: ['https://tile.openstreetmap.org/{z}/{x}/{y}.png'], tileSize: 256,
-    attribution: '© OpenStreetMap contributors' } },
+  sources: { base: SAT
+    ? { type: 'raster', tileSize: 256, maxzoom: 19, attribution: 'Imagery © Esri, Maxar, Earthstar Geographics · Roads © OpenStreetMap contributors',
+        tiles: ['https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}'] }
+    : { type: 'raster', tiles: ['https://tile.openstreetmap.org/{z}/{x}/{y}.png'], tileSize: 256, attribution: '© OpenStreetMap contributors' } },
   layers: [
     { id: 'bg', type: 'background', paint: { 'background-color': '#0a0b0f' } },
-    { id: 'osm', type: 'raster', source: 'osm', paint: { 'raster-saturation': -1, 'raster-brightness-max': 0.26, 'raster-contrast': 0.15, 'raster-opacity': 0.9 } }],
+    { id: 'base', type: 'raster', source: 'base', paint: SAT
+      ? { 'raster-saturation': -0.25, 'raster-brightness-max': 0.62, 'raster-contrast': 0.1 }
+      : { 'raster-saturation': -1, 'raster-brightness-max': 0.26, 'raster-contrast': 0.15, 'raster-opacity': 0.9 } }],
 }
 const bounds = edges => { let a = [180, 90, -180, -90]; edges.forEach(e => e.coords.forEach(([x, y]) => { a = [Math.min(a[0], x), Math.min(a[1], y), Math.max(a[2], x), Math.max(a[3], y)] })); return [[a[0], a[1]], [a[2], a[3]]] }
 const fc = features => ({ type: 'FeatureCollection', features })
@@ -40,8 +46,8 @@ export default function MapView({ s, closeMode, onClosed }) {
     window.__map = m   // handy for scripted demo recordings
     m.on('load', () => {
       m.addSource('roads', { type: 'geojson', data: fc(s.mapData.edges.map(e => line(e.coords, { name: e.name }))) })
-      m.addLayer({ id: 'roads-casing', type: 'line', source: 'roads', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#000', 'line-width': 9, 'line-opacity': 0.6 } })
-      m.addLayer({ id: 'roads', type: 'line', source: 'roads', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#2c2c2e', 'line-width': 5.5 } })
+      m.addLayer({ id: 'roads-casing', type: 'line', source: 'roads', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#000', 'line-width': SAT ? 6 : 9, 'line-opacity': SAT ? 0.35 : 0.6 } })
+      m.addLayer({ id: 'roads', type: 'line', source: 'roads', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': SAT ? 'rgba(255,255,255,0.28)' : '#2c2c2e', 'line-width': SAT ? 3 : 5.5 } })
       m.addSource('zone', { type: 'geojson', data: fc([]) })
       m.addLayer({ id: 'zone-fill', type: 'fill', source: 'zone', paint: { 'fill-color': C.red, 'fill-opacity': 0.13 } })
       m.addLayer({ id: 'zone-glow', type: 'line', source: 'zone', paint: { 'line-color': C.red, 'line-width': 8, 'line-blur': 8, 'line-opacity': 0.35 } })
