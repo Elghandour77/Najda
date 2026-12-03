@@ -47,6 +47,13 @@
   .thought { font-size: 23px; line-height: 1.55; font-weight: 600; color: #fff; padding: 14px 18px; border-radius: 18px;
     background: rgba(255,255,255,.06); border-inline-start: 4px solid var(--acc); animation: arrive .6s var(--spring) both; }
   .thought.old { opacity: .45; font-size: 19px; font-weight: 500; }
+  .thought.tool { direction: ltr; text-align: left; font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: 19px;
+                  font-weight: 600; color: var(--acc); background: rgba(255,255,255,.06); }
+  .thought.tool::before { content: "→ tool  "; opacity: .55; }
+  .thought.result { font-size: 20px; font-weight: 500; color: #E5E5EA; border-inline-start: 3px solid var(--acc); }
+  .model-tag { position: fixed; left: 32px; bottom: 28px; z-index: 6; font: 600 15px/1 -apple-system, "SF Pro Text", Inter, sans-serif;
+               color: #fff; background: rgba(28,28,30,.72); border: 1px solid rgba(255,255,255,.12); padding: 10px 14px; border-radius: 12px;
+               backdrop-filter: blur(20px); direction: ltr; }
   .chips { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 20px; }
   .chip { font-size: 18px; font-weight: 700; padding: 9px 16px; border-radius: 14px; background: rgba(255,255,255,.08); animation: arrive .5s var(--spring) both; }
   .chip b { color: var(--acc); }
@@ -122,7 +129,7 @@
 <script>
 const $ = id => document.getElementById(id);
 const P = new URLSearchParams(location.search);
-const SCENE = P.get('scene') || 'detect';
+const SCENE = ({ triage: 'zone', orchestrator: 'replan' })[P.get('scene')] || P.get('scene') || 'detect';
 const ICON = {
   eye: '<path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="3"/>',
   shield: '<path d="M12 3l7.5 3v5.5c0 4.6-3.2 8.1-7.5 9.5-4.3-1.4-7.5-4.9-7.5-9.5V6z"/><path d="M8.5 12l2.5 2.5 4.5-5"/>',
@@ -133,21 +140,22 @@ const ICON = {
   brain: '<path d="M9 4.5a3 3 0 00-3 3 3 3 0 00-1.5 5.3A3 3 0 007 17.5a2.5 2.5 0 004.5 1.5V5.5A2.5 2.5 0 009 4.5zM15 4.5a3 3 0 013 3 3 3 0 011.5 5.3 3 3 0 01-2.5 4.7 2.5 2.5 0 01-4.5 1.5"/>',
 };
 const SCENES = {
-  detect:   { n: '01', name: 'الرصد', en: 'DETECTION AGENT', acc: '#BF5AF2', icon: 'eye', agents: ['detection'], cam: true,
-              role: 'بيراقب كاميرات الطرق كل لحظة، ويكتشف النار والدخان والحوادث في أقل من ثانية.' },
-  verify:   { n: '02', name: 'التأكيد', en: 'VERIFICATION AGENT', acc: '#5E5CE6', icon: 'shield', agents: ['verify'], cam: true,
-              role: 'موديل رؤية بيبص على الصورة بنفسه ويأكد، عشان مفيش إنذار كاذب يحرّك عربية على الفاضي.' },
-  triage:   { n: '03', name: 'التقييم', en: 'TRIAGE AGENT', acc: '#FF9F0A', icon: 'flame', agents: ['triage'],
-              role: 'بيحدد الخطورة ونطاق الخطر من قواعد الطوارئ الدولية، ويمدّه مع اتجاه الريح.' },
-  dispatch: { n: '04', name: 'الإرسال', en: 'DISPATCH AGENT', acc: '#0A84FF', icon: 'ambulance', agents: ['dispatch', 'operator'],
-              role: 'بيقارن كل الوحدات ويختار الأسرع والمستشفى الأقرب، ومستني موافقة الإنسان قبل أي حركة.' },
-  corridor: { n: '05', name: 'الممر', en: 'CORRIDOR AGENT', acc: '#30D158', icon: 'route', agents: ['corridor'], phone: 'phone-1', follow: 'auto',
-              role: 'بيفتح الطريق قدام الإسعاف: كل عربية قدامه بتسمع على موبايلها «افسح يمين».' },
-  evac:     { n: '06', name: 'الإخلاء', en: 'EVACUATION AGENT', acc: '#FFD60A', icon: 'exit', agents: ['evacuation'], phone: 'phone-2', follow: 'phone-2',
-              role: 'بيطلّع العربيات الداخلة على الخطر من أقرب مخرج آمن، بصوت مصري واضح.' },
-  orchestrator: { n: '07', name: 'المنسّق', en: 'ORCHESTRATOR', acc: '#E5E5EA', icon: 'brain', agents: ['orchestrator', 'operator'],
-              role: 'العقل اللي بيدير الكل: طريق اتقفل أو النت وقع؟ بيعيد التخطيط في ثانية.' },
+  detect:   { n: '01', name: 'الرصد', en: 'YOLO DETECTOR · PERCEPTION', acc: '#BF5AF2', icon: 'eye', agents: ['detector'], cam: true,
+              role: 'موديل YOLO بيراقب الكاميرا. لو الدخان أو النار ظهروا في 8 من آخر 12 كادر، بيصحّي القائد. ده عين النظام، مش agent.' },
+  verify:   { n: '02', name: 'القائد يتأكد', en: 'INCIDENT COMMANDER · LLM AGENT', acc: '#5E5CE6', icon: 'shield', agents: ['commander', 'tool'], cam: true,
+              role: 'وكيل LLM واحد بيدير الحادثة بأدوات. أول قاعدة: مفيش حركة قبل ما موديل رؤية يأكد الكادر.' },
+  zone:     { n: '03', name: 'منطقة الخطر', en: 'COMMANDER · HAZARD RULE + WIND', acc: '#FF9F0A', icon: 'flame', agents: ['commander', 'tool'],
+              role: 'القائد بيجيب القاعدة من دليل ERG والريح الحالية. نصف القطر جاي من القاعدة، والموديل مش بيقدر يغيّره.' },
+  dispatch: { n: '04', name: 'الخطة والموافقة', en: 'COMMANDER · DISPATCH PLAN · HUMAN APPROVAL', acc: '#0A84FF', icon: 'ambulance', agents: ['commander', 'tool', 'operator'],
+              role: 'القائد بيرتب الوحدات بزمن الوصول على الطرق الحقيقية ويقترح. مفيش عربية بتتحرك غير بموافقة إنسان.' },
+  corridor: { n: '05', name: 'فتح الطريق', en: 'CORRIDOR CONTROLLER · NO LLM · EVERY SECOND', acc: '#30D158', icon: 'route', agents: ['corridor'], phone: 'phone-1', follow: 'auto',
+              role: 'كود ثابت من غير LLM، بيشتغل كل ثانية: أي عربية قدام الإسعاف في نفس الاتجاه بتسمع «افسح يمين».' },
+  evac:     { n: '06', name: 'الإخلاء', en: 'EVACUATION CONTROLLER · NO LLM · EVERY SECOND', acc: '#FFD60A', icon: 'exit', agents: ['evacuation'], phone: 'phone-2', follow: 'phone-2',
+              role: 'كود ثابت من غير LLM: أي عربية طريقها داخل منطقة الخطر بتاخد أقرب مخرج قدامها، بصوت مصري.' },
+  replan:   { n: '07', name: 'إعادة التخطيط', en: 'COMMANDER · RE-PLANNING · BLE FALLBACK', acc: '#E5E5EA', icon: 'brain', agents: ['commander', 'tool', 'operator', 'system'],
+              role: 'طريق اتقفل أو الشبكة وقعت؟ القائد بيصحى تاني ويعيد حساب الطرق، والتحذيرات تكمل بالـ BLE من الإسعاف.' },
 };
+SCENES.triage = SCENES.zone; SCENES.orchestrator = SCENES.replan;
 const S = SCENES[SCENE];
 document.documentElement.style.setProperty('--acc', S.acc);
 $('cn').textContent = S.n; $('cen').textContent = S.en; $('name').textContent = S.name; $('tag').textContent = S.en; $('role').textContent = S.role;
@@ -184,7 +192,7 @@ if (S.cam) {
       <path class="flame c" d="M540 372 C540 330 570 320 565 290 C595 320 615 330 605 372 Z" fill="#ffe27a" opacity=".85"/>
     </g>
   </svg>
-  <div class="osd"><span>CAM-RR-24 · RING ROAD</span><span><span class="rec">●</span> REC <span id="clock"></span></span></div>
+  <div class="osd"><span id="camlabel">CAM-RR-24 · RING ROAD</span><span><span class="rec">●</span> REC <span id="clock"></span></span></div>
   <div class="box" id="bTruck" style="left:380px;top:360px;width:345px;height:140px;border-color:#0A84FF"><span style="background:#0A84FF">truck 0.88</span></div>
   <div class="box" id="bFire" style="left:410px;top:190px;width:250px;height:200px;border-color:#FF453A"><span style="background:#FF453A">fire 0.91</span></div>
   <div class="box" id="bSmoke" style="left:470px;top:70px;width:230px;height:150px;border-color:#8E8E93"><span style="background:#C7C7CC">smoke 0.84</span></div>
@@ -197,6 +205,7 @@ if (S.cam) {
     Object.assign(v, { src: '/static/media/camera.mp4', autoplay: true, muted: true, loop: true, playsInline: true });
     v.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;object-fit:cover;filter:saturate(.9) contrast(1.05)';
     cam.querySelector('svg.scene').replaceWith(v);
+    $('camlabel').textContent = 'STOCK CLIP (PEXELS) · REAL YOLO OUTPUT';
     fetch('/static/media/camera.json').then(r => r.ok ? r.json() : null).then(j => {
       if (!j) return;
       if (j.annotated) { window.__annotated = true; document.querySelectorAll('.box').forEach(b => b.remove()); return; }   // the video already carries the model's real boxes                       // {"bFire":[left,top,w,h], "bSmoke":[...], "bTruck":[...]} in px of the 1060x596 panel
@@ -263,7 +272,7 @@ map.on('load', async () => {
     'circle-color': ['case', ['get', 'is_phone'], C.purple, ['==', ['get', 'kind'], 'ambulance'], '#fff', ['==', ['get', 'kind'], 'fire_truck'], C.red,
       ['match', ['get', 'state'], 'yielding', C.green, 'evacuating', C.yellow, 'queued', '#636366', 'burning', C.red, C.teal]],
     'circle-stroke-width': 2.5, 'circle-stroke-color': '#000' } });
-  map.getSource('pois').setData(fc(MAP.pois.filter(p => p.kind !== 'exit' || ['evac', 'orchestrator'].includes(SCENE)).map(p => pt(p.lon, p.lat, p))));
+  map.getSource('pois').setData(fc(MAP.pois.filter(p => p.kind !== 'exit' || ['evac', 'replan'].includes(SCENE)).map(p => pt(p.lon, p.lat, p))));
   ready = true;
   initialCamera();
   connect();
@@ -275,9 +284,9 @@ function initialCamera() {
   if (S.cam) {
     map.jumpTo({ center: [c.lon, c.lat], zoom: 15.4, pitch: 50, bearing: 40, padding: { left: 1100, right: 640 } });
     const el = document.createElement('div'); el.className = 'campin'; new maplibregl.Marker({ element: el }).setLngLat([c.lon, c.lat]).addTo(map);
-  } else if (SCENE === 'triage') {
+  } else if (SCENE === 'zone') {
     map.jumpTo({ center: [c.lon, c.lat], zoom: 15.2, pitch: 40, bearing: 30, padding: { right: 660 } });
-  } else if (SCENE === 'dispatch' || SCENE === 'orchestrator') {
+  } else if (SCENE === 'dispatch' || SCENE === 'replan') {
     const xs = MAP.edges.flatMap(e => e.coords);
     const bb = xs.reduce((a, p) => [Math.min(a[0], p[0]), Math.min(a[1], p[1]), Math.max(a[2], p[0]), Math.max(a[3], p[1])], [180, 90, -180, -90]);
     map.fitBounds([[bb[0], bb[1]], [bb[2], bb[3]]], { padding: { top: 150, bottom: 160, left: 120, right: 700 }, duration: 0, bearing: 0 });
@@ -304,51 +313,65 @@ function typeInto(el, text, ms = 900) {
 }
 function onThought(t) {
   if (seenThoughts.has(t.id)) return; seenThoughts.add(t.id);
-  if (S.cam && t.agent === 'detection') setTimeout(showBoxes, 200);
-  if (SCENE === 'verify' && t.agent === 'verify') { verifyLater(t); return; }
+  if (t.agent === 'commander' && t.data && t.data.model) modelTag(t.data.mode === 'llm' ? 'Commander model: ' + t.data.model : 'Commander: scripted policy (no model key)');
+  if (S.cam && t.agent === 'detector') setTimeout(showBoxes, 200);
+  if (SCENE === 'verify' && t.kind === 'tool_result' && t.data.tool === 'verify_frame') { verifyLater(t); return; }
+  if (SCENE === 'verify' && t.data && t.data.tool && t.data.tool !== 'verify_frame') return;   // later tools belong to later scenes
+  if (SCENE === 'verify' && t.kind === 'say' && seenVerify) return;
+  if (SCENE === 'zone' && t.data && t.data.tool && !['get_hazard_rule', 'get_wind', 'set_hazard_zone'].includes(t.data.tool)) return;
   if (!S.agents.includes(t.agent)) return;
-  addThought(t.text_ar);
+  addThought(t.kind === 'tool_call' ? t.text_ar : t.text_ar, t.kind);
 }
+let seenVerify = false;
+function modelTag(text) { let el = document.querySelector('.model-tag'); if (!el) { el = document.createElement('div'); el.className = 'model-tag'; document.body.appendChild(el); } el.textContent = text; }
 // thoughts are queued so each one is readable on camera (>= 2.4 s); when the agents talk faster, keep the newest
 const queue = []; let lastShown = 0;
-function addThought(text) { queue.push(text); if (queue.length > 2) queue.splice(0, queue.length - 2); pump(); }
+function addThought(text, kind = 'say') { queue.push([text, kind]); if (queue.length > 3) queue.splice(0, queue.length - 3); pump(); }
 function pump() {
   const wait = 2400 - (performance.now() - lastShown);
   if (!queue.length) return;
   if (wait > 0) { clearTimeout(pump.t); pump.t = setTimeout(pump, wait); return; }
-  lastShown = performance.now(); showThought(queue.shift());
+  lastShown = performance.now(); showThought(...queue.shift());
   if (queue.length) { clearTimeout(pump.t); pump.t = setTimeout(pump, 2400); }
 }
-function showThought(text) {
+function showThought(text, kind = 'say') {
   const box = $('thoughts');
   [...box.children].forEach(c => c.classList.add('old'));
-  while (box.children.length >= 3) box.firstElementChild.remove();
-  const d = document.createElement('div'); d.className = 'thought'; box.appendChild(d); typeInto(d, text);
+  while (box.children.length >= 4) box.firstElementChild.remove();
+  const d = document.createElement('div'); d.className = 'thought' + (kind === 'tool_call' ? ' tool' : kind === 'tool_result' ? ' result' : '');
+  box.appendChild(d); typeInto(d, text);
 }
 function chip(html) { const c = document.createElement('div'); c.className = 'chip'; c.innerHTML = html; $('chips').appendChild(c); }
 
 function showBoxes() { if (window.__annotated) return; ['bTruck', 'bFire', 'bSmoke'].forEach((id, i) => setTimeout(() => $(id) && $(id).classList.add('on'), i * 260)); }
 function verifyLater(t) {
-  setTimeout(() => $('scan').classList.add('on'), 700);
+  seenVerify = true;
+  const r = (t.data && t.data.result) || {};
+  setTimeout(() => $('scan').classList.add('on'), 300);
   setTimeout(() => {
-    const conf = Math.round((t.data.confidence || .91) * 100);
-    $('vtext').textContent = `اتأكد: تانك وقود بيولّع · ثقة ${conf}%`; $('verdict').classList.add('on');
-    addThought(t.text_ar);
-    chip(`المصدر: <b>${t.data.source === 'claude' ? 'Claude Vision' : 'قواعد YOLO'}</b>`); chip(`القرار: <b>حادثة حقيقية</b>`);
-  }, 3600);
+    const conf = Math.round((r.confidence || 0) * 100);
+    $('vtext').textContent = r.confirmed ? `مؤكد · ثقة ${conf}%` : 'مش مؤكد';
+    $('verdict').classList.add('on');
+    addThought(t.text_ar, 'tool_result');
+    chip(`طريقة التأكيد: <b>${r.method === 'vision_model' ? 'موديل رؤية' : 'قاعدة على تصنيفات YOLO'}</b>`);
+    chip(`القرار: <b>${r.confirmed ? 'حادثة حقيقية' : 'إنذار كاذب'}</b>`);
+  }, 2600);
 }
 
 let lastStatus = null, routesDrawn = false;
 function onIncident(inc) {
   incident = inc; if (!ready) return;
+  if (inc && !S.cam && !window.__simChip && inc.detection && !inc.detection.frame_jpeg_b64) {
+    window.__simChip = true; chip('سيناريو محاكاة: <b>تانك وقود على الدائري</b>');
+  }
   if (!inc) { map.getSource('zone').setData(fc([])); map.getSource('routes').setData(fc([])); return; }
   // triage: grow the isolation circle, then reveal the wind-shaped zone
   if (inc.triage && !zoneShown && !S.cam) {
     zoneShown = true;
-    if (SCENE === 'triage') growZone(inc); else map.getSource('zone').setData(fc([{ type: 'Feature', properties: {}, geometry: { type: 'Polygon', coordinates: [inc.triage.hazard_zone] } }]));
+    if (SCENE === 'zone') growZone(inc); else map.getSource('zone').setData(fc([{ type: 'Feature', properties: {}, geometry: { type: 'Polygon', coordinates: [inc.triage.hazard_zone] } }]));
   }
   if (inc.dispatch && SCENE === 'dispatch' && !routesDrawn) { routesDrawn = true; drawPlan(inc); }
-  if (['dispatch', 'orchestrator'].includes(SCENE) && inc.dispatch) {
+  if (['dispatch', 'replan'].includes(SCENE) && inc.dispatch) {
     map.getSource('routes').setData(fc(inc.dispatch.units.filter(u => !u.arrived).map(u => line(u.route, { color: u.unit_type === 'ambulance' ? '#ffffff' : C.red }))));
   }
   map.getSource('closed').setData(fc((inc.closed_roads || []).map(c => line(c))));
@@ -377,7 +400,7 @@ function growZone(inc) {
   setTimeout(() => chip(`الخطورة <b>${T.severity}/5</b>`), 400);
   setTimeout(() => chip(`نطاق العزل <b class="num">${Math.round(T.isolation_radius_m)} م</b>`), 1100);
   setTimeout(() => chip(`الريح من <b class="num">${Math.round(T.wind.from_deg)}°</b>`), 2700);
-  setTimeout(() => chip(`القاعدة <b>ERG 128</b>`), 3300);
+  setTimeout(() => chip(`المصدر <b>ERG 2024 · Guide 128</b>`), 3300);
 }
 function drawPlan(inc) {
   inc.dispatch.units.forEach((u, i) => setTimeout(() => {
@@ -403,14 +426,14 @@ function onTick(m) {
     map.getSource('corr').setData(fc(amb && amb.path ? [line(amb.path.slice(0, 16))] : []));
     if (amb) map.easeTo({ center: [amb.lon, amb.lat], zoom: 16.1, pitch: 55, bearing: amb.heading, duration: 220, easing: t => t, padding: { left: 560, right: 660 } });
   }
-  if (SCENE === 'evac' || SCENE === 'orchestrator') {
+  if (SCENE === 'evac' || SCENE === 'replan') {
     map.getSource('evac').setData(fc(vehicles.filter(v => v.state === 'evacuating' && v.path).map(v => line(v.path))));
   }
   if (SCENE === 'evac') {
     const me = vehicles.find(v => v.id === S.follow);
     if (me) map.easeTo({ center: [me.lon, me.lat], zoom: 15.4, pitch: 50, bearing: me.heading, duration: 220, easing: t => t, padding: { left: 560, right: 660 } });
   }
-  if (SCENE === 'orchestrator') {
+  if (SCENE === 'replan') {
     map.getSource('ble').setData(fc(m.network_down ? vehicles.filter(v => v.state === 'responding').map(v => pt(v.lon, v.lat)) : []));
     if (m.network_down && !window.__bleChip) { window.__bleChip = true; chip('الشبكة واقعة · <b>BLE شغال</b>'); }
   }

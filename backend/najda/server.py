@@ -59,11 +59,13 @@ class World:
     def __init__(self, hub: Hub):
         self.cfg = load()
         self.hub = hub
+        self.commander_mode = "auto"         # "scripted" switches the model off (e.g. to save quota while filming the controllers)
         self.build()
 
     def build(self):
         self.sim = Simulation(roads.get_graph(self.cfg.graph_path), self.cfg)
-        self.orch = Orchestrator(self.sim, self.hub, self.cfg, live_wind=False)
+        self.orch = Orchestrator(self.sim, self.hub, self.cfg, live_wind=self.cfg.live_wind)
+        self.orch.llm.forced_off = self.commander_mode == "scripted"
         self.speed = 1.0
 
 
@@ -264,6 +266,17 @@ async def network(f: Flag):
 
 class Speed(BaseModel):
     speed: float
+
+
+class Mode(BaseModel):
+    mode: str
+
+
+@app.post("/api/commander/mode")
+def commander_mode(m: Mode):
+    world.commander_mode = "scripted" if m.mode == "scripted" else "auto"
+    world.orch.llm.forced_off = world.commander_mode == "scripted"
+    return {"mode": world.commander_mode, "model": world.orch.llm.label}
 
 
 @app.post("/api/sim/speed")

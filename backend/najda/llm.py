@@ -40,10 +40,13 @@ class Reply:
 class LLM:
     def __init__(self, cfg: Config):
         self.cfg = cfg
-        self.kind, self.key, self.base, self.model = cfg.llm_backend()
+        self.kind, self.key, self.base, models = cfg.llm_backend()
+        self.models = [m.strip() for m in models.split(",") if m.strip()]   # tried in order when one is overloaded
+        self.model = self.models[0] if self.models else ""
         self._down_until = 0.0
         self.last_error: str | None = None
         self.calls = 0
+        self.forced_off = False
 
     # ------------------------------------------------------------------ state
     @property
@@ -52,7 +55,7 @@ class LLM:
 
     @property
     def online(self) -> bool:
-        return self.configured and time.monotonic() >= self._down_until
+        return self.configured and not self.forced_off and time.monotonic() >= self._down_until
 
     @property
     def label(self) -> str:
@@ -67,17 +70,25 @@ class LLM:
     async def chat(self, system: str, messages: list[dict], tools: list[dict], max_tokens: int = 700) -> Reply | None:
         if not self.online:
             return None
-        try:
-            async with httpx.AsyncClient(timeout=self.cfg.llm_timeout_s) as c:
-                if self.kind == "anthropic":
-                    r = await self._anthropic(c, system, messages, tools, max_tokens)
-                else:
-                    r = await self._openai(c, system, messages, tools, max_tokens)
-            self.calls += 1
-            return r
-        except Exception as e:
-            self._fail(e)
-            return None
+        last = None
+        for model in [self.model] + [m for m in self.models if m != self.model]:
+            try:
+                async with httpx.AsyncClient(timeout=self.cfg.llm_timeout_s) as c:
+                    self.model = model
+                    if self.kind == "anthropic":
+                        r = await self._anthropic(c, system, messages, tools, max_tokens)
+                    else:
+                        r = await self._openai(c, system, messages, tools, max_tokens)
+                self.calls += 1
+                return r
+            except Exception as e:
+                last = e
+                busy = any(k in str(e) for k in ("503", "429", "overloaded", "UNAVAILABLE", "RESOURCE_EXHAUSTED"))
+                if not busy:
+                    break
+                log.info("model %s busy, trying the next one", model)
+        self._fail(last)
+        return None
 
     async def _anthropic(self, c, system, messages, tools, max_tokens) -> Reply:
         out: list[dict] = []

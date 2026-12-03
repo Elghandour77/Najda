@@ -8,8 +8,10 @@ Runs YOLO on a road video, draws the boxes (clean, Apple-style labels), and save
     pip install https://github.com/ultralytics/CLIP/archive/refs/heads/main.zip   # for the open-vocabulary model (default)
     python vision/render_detection.py --video fire.mp4
 
-Default model: YOLO-World (open vocabulary): it finds "fire", "smoke", "truck", "car" with no training.
-Use --weights my_fire_model.pt for a fine-tuned fire/smoke model instead.
+Default model: YOLOE (open vocabulary, text prompts, no training). Zero-shot smoke scores are low (about 0.1-0.2),
+which is exactly why NAJDA asks a vision-language model to confirm before anything moves, and why we fine-tune
+on D-Fire for the final. Use --weights my_fire_model.pt for a fine-tuned fire/smoke model instead.
+An alert is raised only when smoke/fire persists in at least 8 of the last 12 frames.
 """
 import argparse
 import base64
@@ -47,29 +49,46 @@ def label(img, text, x, y, color):
     cv2.putText(img, text, (x + 9, y - 8), font, scale, (0, 0, 0) if dark else (255, 255, 255), th, cv2.LINE_AA)
 
 
-def hud(img, frame_i, fps, n_hazard, camera_id):
+SOURCE_LABEL = "stock footage (Pexels) - detector test"
+DISPLAY = {"smoke plume": "smoke", "black smoke": "smoke", "semi truck": "truck", "flames": "fire"}
+
+
+def hud(img, frame_i, fps, persist, alert, camera_id, model_name):
     h, w = img.shape[:2]
-    cv2.putText(img, f"{camera_id}  |  NAJDA DETECTION AGENT", (24, 40), cv2.FONT_HERSHEY_DUPLEX, 0.7, (255, 255, 255), 1, cv2.LINE_AA)
+    cv2.putText(img, f"NAJDA DETECTOR  |  {model_name}  |  open-vocabulary, no fine-tuning", (24, 40), cv2.FONT_HERSHEY_DUPLEX, 0.62, (255, 255, 255), 1, cv2.LINE_AA)
     t = frame_i / max(fps, 1)
-    cv2.putText(img, f"REC {int(t // 60):02d}:{t % 60:05.2f}", (w - 210, 40), cv2.FONT_HERSHEY_DUPLEX, 0.7, (58, 69, 255), 1, cv2.LINE_AA)
-    if n_hazard:
-        cv2.putText(img, "HAZARD DETECTED", (24, h - 28), cv2.FONT_HERSHEY_DUPLEX, 0.8, (58, 69, 255), 2, cv2.LINE_AA)
+    cv2.putText(img, f"{t:05.2f}s", (w - 110, 40), cv2.FONT_HERSHEY_DUPLEX, 0.7, (255, 255, 255), 1, cv2.LINE_AA)
+    cv2.putText(img, SOURCE_LABEL, (w - 20 - cv2.getTextSize(SOURCE_LABEL, cv2.FONT_HERSHEY_DUPLEX, 0.5, 1)[0][0], h - 28),
+                cv2.FONT_HERSHEY_DUPLEX, 0.5, (200, 200, 200), 1, cv2.LINE_AA)
+    cv2.putText(img, f"smoke/fire in {persist}/12 recent frames", (24, h - 64), cv2.FONT_HERSHEY_DUPLEX, 0.6, (230, 230, 230), 1, cv2.LINE_AA)
+    if alert:
+        cv2.putText(img, "ALERT SENT TO INCIDENT COMMANDER (needs confirmation)", (24, h - 28), cv2.FONT_HERSHEY_DUPLEX, 0.72, (58, 69, 255), 2, cv2.LINE_AA)
 
 
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--video", required=True)
-    ap.add_argument("--weights", default="yolov8s-worldv2.pt")
-    ap.add_argument("--classes", default="fire,smoke,truck,car")
-    ap.add_argument("--conf", type=float, default=0.12, help="open-vocabulary scores are lower; 0.10-0.20 works")
+    ap.add_argument("--weights", default="yoloe-11s-seg.pt")
+    ap.add_argument("--classes", default="smoke plume,fire,semi truck,car")
+    ap.add_argument("--conf", type=float, default=0.08, help="for smoke/fire; open-vocabulary scores are low")
+    ap.add_argument("--conf-objects", type=float, default=0.35, help="for vehicles")
     ap.add_argument("--camera-id", default="CAM-RR-24")
     ap.add_argument("--max-seconds", type=float, default=20)
     ap.add_argument("--width", type=int, default=1280)
+    ap.add_argument("--source-label", default="stock footage (Pexels) - detector test")
     a = ap.parse_args()
+    global SOURCE_LABEL
+    SOURCE_LABEL = a.source_label
 
     model = YOLO(a.weights)
+    prompts = [c.strip() for c in a.classes.split(",")]
     if "world" in a.weights.lower():
-        model.set_classes([c.strip() for c in a.classes.split(",")])
+        model.set_classes(prompts)
+    elif "yoloe" in a.weights.lower():
+        model.set_classes(prompts, model.get_text_pe(prompts))
+    model_name = Path(a.weights).stem.upper()
+    history: list[bool] = []
+    alert_t = None
     cap = cv2.VideoCapture(a.video)
     fps = cap.get(cv2.CAP_PROP_FPS) or 25
     MEDIA.mkdir(parents=True, exist_ok=True)
@@ -86,10 +105,13 @@ def main():
         frame = cv2.resize(frame, (a.width, int(h0 * scale)))
         if writer is None:
             writer = cv2.VideoWriter(str(out_path.with_suffix(".tmp.mp4")), cv2.VideoWriter_fourcc(*"mp4v"), fps, (frame.shape[1], frame.shape[0]))
+        raw_frame = frame.copy()                 # the vision model gets the raw frame, without our boxes
         r = model.predict(frame, conf=a.conf, verbose=False)[0]
         boxes, n_hazard = [], 0
         for b in r.boxes:
-            name = r.names[int(b.cls)].lower()
+            name = DISPLAY.get(r.names[int(b.cls)].lower(), r.names[int(b.cls)].lower())
+            if name not in HAZARD and float(b.conf) < a.conf_objects:
+                continue
             xyxy = b.xyxy[0].cpu().numpy()
             key = f"{name}{len([x for x in boxes if x['label'] == name])}"
             smooth[key] = xyxy if key not in smooth else 0.6 * smooth[key] + 0.4 * xyxy
@@ -100,10 +122,14 @@ def main():
             label(frame, f"{name} {conf:.2f}", x1, y1 - 4, color)
             boxes.append({"label": name, "conf": round(conf, 3), "bbox": [int(x1), int(y1), int(x2), int(y2)]})
             n_hazard += name in HAZARD
-        hud(frame, i, fps, n_hazard, a.camera_id)
+        history = (history + [n_hazard > 0])[-12:]
+        persist = sum(history)
+        if alert_t is None and persist >= 8:
+            alert_t = round(i / fps, 2)
+        hud(frame, i, fps, persist, alert_t is not None, a.camera_id, model_name)
         score = sum(x["conf"] for x in boxes if x["label"] in HAZARD)
         if score > best["score"]:
-            raw = cv2.imencode(".jpg", frame, [cv2.IMWRITE_JPEG_QUALITY, 85])[1].tobytes()
+            raw = cv2.imencode(".jpg", raw_frame, [cv2.IMWRITE_JPEG_QUALITY, 85])[1].tobytes()
             best = {"score": score, "boxes": boxes, "frame_jpeg_b64": base64.b64encode(raw).decode(), "t": round(i / fps, 2)}
         writer.write(frame)
         i += 1
@@ -118,7 +144,8 @@ def main():
     subprocess.run([ff, "-y", "-loglevel", "error", "-i", str(out_path.with_suffix(".tmp.mp4")), "-c:v", "libx264",
                     "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p", "-an", str(out_path)], check=True)
     out_path.with_suffix(".tmp.mp4").unlink(missing_ok=True)
-    meta = {"annotated": True, "camera_id": a.camera_id, "model": a.weights, "best_t": best.get("t"),
+    meta = {"annotated": True, "camera_id": a.camera_id, "model": a.weights, "prompts": prompts, "alert_t": alert_t,
+            "best_t": best.get("t"),
             "boxes": best.get("boxes", []), "frame_jpeg_b64": best.get("frame_jpeg_b64")}
     (MEDIA / "camera_meta.json").write_text(json.dumps(meta))
     (MEDIA / "camera.json").write_text(json.dumps({"annotated": True}))

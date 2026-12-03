@@ -12,3 +12,6 @@ video/out/
 backend/data/
 media/*.mp4
 backend/najda/static/media/camera*
+vision/*.pt
+vision/*.ts
+*.pt

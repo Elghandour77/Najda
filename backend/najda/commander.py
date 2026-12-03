@@ -85,7 +85,7 @@ class Commander:
                                    data={"tool": call["name"], "args": call["args"]})
                 res, line, ok = await self.tools.run(call["name"], call["args"])
                 await self.o.think("tool", line, kind="tool_result", level="info" if ok else "warn",
-                                   data={"tool": call["name"], "ok": ok})
+                                   data={"tool": call["name"], "ok": ok, "result": res})
                 out.append({"role": "tool", "id": call["id"], "name": call["name"], "content": for_model(res)})
             return {"messages": s["messages"] + out}
 

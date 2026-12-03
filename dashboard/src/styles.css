@@ -145,3 +145,4 @@ button { font: inherit; color: inherit; border: 0; background: none; cursor: poi
   :root { --label2: rgba(235,235,245,.85); --label3: rgba(235,235,245,.6); }
 }
 @media (max-width: 1280px) { .sidebar { width: 340px; } .metrics { width: 300px; } .legend { display: none; } }
+.note-body p.tool-call { direction: ltr; text-align: left; font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: 12.5px; color: var(--indigo); }

@@ -1,4 +1,4 @@
-"""Record one short clip per agent from /showcase, then stitch them into one demo video.
+"""Record one short clip per scene from /showcase, then stitch them into one demo video.
 
     python video/record_agents.py            # backend must be running on :8000
 Needs: pip install playwright httpx && playwright install chromium   (or set CHROME=/path/to/chrome), and ffmpeg.
@@ -48,10 +48,11 @@ async def close_on_ambulance_route(_page):
 MEDIA = Path(__file__).resolve().parents[1] / "backend" / "najda" / "static" / "media"
 
 
-def trigger():
-    """Use the REAL detection from vision/render_detection.py when it exists, else the scripted one."""
+def trigger(real: bool = True):
+    """real=True: the REAL detection from vision/render_detection.py (stock truck-fire clip) when it exists.
+    real=False: the simulated scenario alert (fuel tanker on the Ring Road, no frame)."""
     meta_p = MEDIA / "camera_meta.json"
-    if meta_p.exists():
+    if real and meta_p.exists():
         import json
         meta = json.loads(meta_p.read_text())
         cam = next(p for p in httpx.get(API + "/api/map").json()["pois"] if p["kind"] == "camera")
@@ -62,44 +63,75 @@ def trigger():
     post("/api/scenario/trigger")
 
 
-# (scene, seconds, [(at_s, action)])  actions: "trigger", "approve", "press", "go", "close", "netdown", "netup"
+# (scene, commander mode, steps). Steps run in order:
+#   ("sleep", s) | ("trigger",) | ("until_tool", name, timeout) | ("until_status", status, timeout)
+#   ("press",) on-screen approve click | ("approve",) | ("go",) phone starts driving | ("close",) | ("netdown",)
+# The commander's real model ("auto") is used where its decisions are on screen; the controller scenes don't show
+# the commander, so they use the scripted policy to save model quota.
 SCENES = [
-    ("detect", 14, [(5.0, "trigger")]),
-    ("verify", 14, [(1.5, "trigger")]),
-    ("triage", 15, [(1.5, "trigger")]),
-    ("dispatch", 19, [(1.5, "trigger"), (8.0, "press")]),
-    ("corridor", 22, [(1.0, "go"), (2.0, "trigger"), (2.6, "approve")]),
-    ("evac", 22, [(1.0, "go"), (2.0, "trigger"), (2.6, "approve")]),
-    ("orchestrator", 22, [(1.0, "trigger"), (1.6, "approve"), (7.0, "close"), (14.0, "netdown")]),
+    ("detect",   "scripted", [("sleep", 4), ("trigger",), ("sleep", 10)]),
+    ("verify",   "auto",     [("sleep", 1.5), ("trigger",), ("until_tool", "verify_frame", 60), ("sleep", 7)]),
+    ("zone",     "auto",     [("sleep", 1), ("trigger",), ("until_tool", "set_hazard_zone", 90), ("sleep", 9)]),
+    ("dispatch", "auto",     [("sleep", 1), ("trigger",), ("until_status", "awaiting_approval", 120), ("sleep", 4), ("press",),
+                              ("until_tool", "notify_hospital", 60), ("sleep", 6)]),
+    ("corridor", "scripted", [("sleep", 1), ("go",), ("sleep", 1), ("trigger",), ("until_status", "awaiting_approval", 30),
+                              ("approve",), ("sleep", 22)]),
+    ("evac",     "scripted", [("sleep", 1), ("go",), ("sleep", 1), ("trigger",), ("until_status", "awaiting_approval", 30),
+                              ("approve",), ("sleep", 22)]),
+    ("replan",   "auto",     [("sleep", 1), ("trigger",), ("until_status", "awaiting_approval", 120), ("approve",), ("sleep", 5),
+                              ("close",), ("until_tool", "replan_routes", 60), ("sleep", 7), ("netdown",), ("sleep", 10)]),
 ]
 
 
-async def record(p, scene, seconds, actions):
-    post("/api/reset"); post("/api/sim/speed", speed=1.6)
+def _state():
+    return httpx.get(API + "/api/state", timeout=10).json()
+
+
+async def _until(page, check, timeout):
+    t0 = asyncio.get_event_loop().time()
+    while asyncio.get_event_loop().time() - t0 < timeout:
+        try:
+            if check(_state()):
+                return True
+        except Exception:
+            pass
+        await page.wait_for_timeout(500)
+    print("   (timed out waiting)")
+    return False
+
+
+async def record(p, scene, mode, steps):
+    post("/api/commander/mode", mode=mode)
+    post("/api/reset"); post("/api/sim/speed", speed=1.0)
     b = await launch(p)
     ctx = await b.new_context(viewport={"width": 1920, "height": 1080}, record_video_dir=str(RAW / scene),
                               record_video_size={"width": 1920, "height": 1080})
     page = await ctx.new_page()
     await page.goto(f"{API}/showcase?scene={scene}")
-    await page.wait_for_timeout(1200)                 # let the map settle (trimmed later)
-    t = 0.0
-    for at, act in sorted(actions):
-        await page.wait_for_timeout(int((at - t) * 1000)); t = at
-        if act == "trigger": trigger()
+    await page.wait_for_timeout(1500)                 # let the map settle (trimmed later)
+    for st in steps:
+        act = st[0]
+        if act == "sleep": await page.wait_for_timeout(int(st[1] * 1000))
+        elif act == "trigger": trigger(real=scene in ("detect", "verify"))
         elif act == "approve": post("/api/operator/approve")
         elif act == "press": await page.evaluate("window.pressApprove()")
         elif act == "go": await page.frame_locator("#phoneFrame").locator("#go").click()
         elif act == "close": await close_on_ambulance_route(page)
         elif act == "netdown": post("/api/operator/network", down=True)
-        elif act == "netup": post("/api/operator/network", down=False)
-    await page.wait_for_timeout(int((seconds - t) * 1000))
+        elif act == "until_tool":
+            await _until(page, lambda s: any(t.get("kind") == "tool_result" and t["data"].get("tool") == st[1] for t in s["thoughts"]), st[2])
+        elif act == "until_status":
+            await _until(page, lambda s: s["incident"] and s["incident"]["status"] == st[1], st[2])
     await ctx.close(); await b.close()
     webm = next((RAW / scene).glob("*.webm"))
+    try:
+        ff = ffmpeg_bin()
+    except Exception:
+        print("   no ffmpeg here: keeping", webm)
+        return webm
     mp4 = OUT / f"{scene}.mp4"
-    # drop the first 1.2 s (page load), fade in/out
-    subprocess.run([ffmpeg_bin(), "-y", "-loglevel", "error", "-ss", "1.2", "-i", str(webm),
-                    "-vf", f"fade=t=in:st=0:d=0.4,fade=t=out:st={seconds - 0.5:.2f}:d=0.5,fps=30",
-                    "-t", str(seconds), "-c:v", "libx264", "-preset", "veryfast", "-crf", "19", "-pix_fmt", "yuv420p", str(mp4)], check=True)
+    subprocess.run([ff, "-y", "-loglevel", "error", "-ss", "1.5", "-i", str(webm), "-vf", "fps=30",
+                    "-c:v", "libx264", "-preset", "veryfast", "-crf", "19", "-pix_fmt", "yuv420p", str(mp4)], check=True)
     return mp4
 
 
@@ -108,11 +140,16 @@ async def main():
     only = set(sys.argv[1:])
     clips = []
     async with async_playwright() as p:
-        for scene, secs, acts in SCENES:
+        for scene, mode, steps in SCENES:
             if only and scene not in only:
-                clips.append(OUT / f"{scene}.mp4"); continue
-            print("recording", scene); clips.append(await record(p, scene, secs, acts))
-    post("/api/reset")
+                continue
+            print("recording", scene, flush=True); clips.append(await record(p, scene, mode, steps))
+            st = httpx.get(API + "/api/health").json()
+            print("   commander:", st.get("commander"), st.get("model"), "| model calls so far:", st.get("llm_calls"),
+                  "| last error:", st.get("llm_error"), flush=True)
+    post("/api/commander/mode", mode="auto"); post("/api/reset")
+    if any(c.suffix == ".webm" for c in clips):
+        print("clips (webm) in", RAW); return
     lst = OUT / "list.txt"
     lst.write_text("".join(f"file '{c.resolve()}'\n" for c in clips if c.exists()))
     subprocess.run([ffmpeg_bin(), "-y", "-loglevel", "error", "-f", "concat", "-safe", "0", "-i", str(lst),

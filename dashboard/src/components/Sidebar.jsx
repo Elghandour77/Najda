@@ -2,14 +2,13 @@ import React, { useEffect, useRef, useState } from 'react'
 import Icon from './Icon.jsx'
 
 const AGENTS = {
-  detection:    ['الرصد', 'var(--purple)', 'eye'],
-  verify:       ['التأكيد', 'var(--indigo)', 'shield'],
-  triage:       ['التقييم', 'var(--orange)', 'flame'],
-  dispatch:     ['الإرسال', 'var(--blue)', 'ambulance'],
-  corridor:     ['الممر', 'var(--green)', 'route'],
-  evacuation:   ['الإخلاء', 'var(--yellow)', 'exit'],
-  orchestrator: ['المنسّق', 'var(--gray)', 'brain'],
-  operator:     ['المشغّل', 'var(--gray)', 'person'],
+  detector:   ['YOLO', 'var(--purple)', 'eye'],
+  commander:  ['القائد (LLM)', 'var(--indigo)', 'brain'],
+  tool:       ['نتيجة أداة', 'var(--gray)', 'shield'],
+  corridor:   ['فتح الطريق', 'var(--green)', 'route'],
+  evacuation: ['الإخلاء', 'var(--yellow)', 'exit'],
+  operator:   ['المشغّل', 'var(--blue)', 'person'],
+  system:     ['النظام', 'var(--gray)', 'bell'],
 }
 const KIND = {
   yield_right:  ['افسح', 'var(--green)', 'arrowR'],
@@ -39,7 +38,7 @@ export default function Sidebar({ thoughts, alerts }) {
 
       <div className="list" ref={list}>
         {tab === 'brain' && thoughts.length === 0 && (
-          <div className="empty"><Icon name="brain" size={34} stroke={1.4} /><p>الوكلاء مستنيين إشارة من الكاميرات</p></div>
+          <div className="empty"><Icon name="brain" size={34} stroke={1.4} /><p>القائد مستني إشارة من الكاميرات</p></div>
         )}
         {tab === 'brain' && thoughts.map(t => {
           const [name, color, icon] = AGENTS[t.agent] || [t.agent, 'var(--gray)', 'brain']
@@ -48,7 +47,7 @@ export default function Sidebar({ thoughts, alerts }) {
               <span className="note-icon" style={{ background: color }}><Icon name={icon} size={14} stroke={2.1} /></span>
               <div className="note-body">
                 <header><span className="note-app">{name}</span><span className="note-time num">{(t.data?.sim_t ?? 0).toFixed(0)}ث</span></header>
-                <p>{t.text_ar}</p>
+                <p className={t.kind === 'tool_call' ? 'tool-call' : ''}>{t.kind === 'tool_call' ? '→ ' + t.text_ar : t.text_ar}</p>
               </div>
             </article>
           )

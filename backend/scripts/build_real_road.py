@@ -107,7 +107,8 @@ def build_places(D: nx.DiGraph, lat: float, lon: float, features: list[dict]) ->
     # stations and hospitals: real ones from OpenStreetMap when available
     off_main = lambda n: not _is_main_node(D, n)
     fire = sorted((f for f in features if f["amenity"] == "fire_station"), key=lambda f: _hav(inc["y"], inc["x"], f["lat"], f["lon"]))[:2]
-    hosp = sorted((f for f in features if f["amenity"] == "hospital"), key=lambda f: _hav(inc["y"], inc["x"], f["lat"], f["lon"]))[:2]
+    not_er = re.compile(r"الوحدة الصحية|عيون|Eye|Dental|أسنان|One Day", re.I)    # no emergency department
+    hosp = sorted((f for f in features if f["amenity"] == "hospital" and not not_er.search(f["name"])), key=lambda f: _hav(inc["y"], inc["x"], f["lat"], f["lon"]))[:2]
 
     def fallback(dist_m, bearing):
         b = math.radians(bearing)
@@ -173,9 +174,26 @@ def main():
     ap.add_argument("--lon", type=float, default=31.2200)   # El-Warraq, where the Ring Road crosses the Nile
     ap.add_argument("--dist", type=int, default=3200, help="metres around the centre")
     ap.add_argument("--out", default=str(Path(__file__).resolve().parents[1] / "data" / "real_road.graphml"))
+    ap.add_argument("--from-osm", help="use files from fetch_osm.py (osm_roads.osm + osm_places.json in this folder)")
     a = ap.parse_args()
 
     import osmnx as ox
+    if a.from_osm:
+        folder = Path(a.from_osm)
+        meta = json.loads((folder / "osm_places.json").read_text(encoding="utf-8"))
+        Gm = ox.graph_from_xml(folder / "osm_roads.osm", simplify=True, retain_all=False)
+        dlat, dlon = a.dist / 110540, a.dist / (111320 * math.cos(math.radians(a.lat)))
+        Gm = ox.truncate.truncate_graph_bbox(Gm, (a.lon - dlon, a.lat - dlat, a.lon + dlon, a.lat + dlat))
+        try:
+            Gm = ox.add_edge_speeds(Gm)
+        except Exception:
+            pass
+        D = to_najda_graph(Gm, a.lat, a.lon)
+        places = build_places(D, a.lat, a.lon, meta["features"])
+        save(D, places, Path(a.out))
+        print(f"saved {a.out}: {D.number_of_nodes()} nodes, {D.number_of_edges()} edges, "
+              f"{len(places['exits'])} exits, stations: {', '.join(places['stations'])}")
+        return
     print("downloading roads from OpenStreetMap ...")
     Gm = ox.graph_from_point((a.lat, a.lon), dist=a.dist, network_type="drive", simplify=True)
     try:

@@ -42,6 +42,7 @@ class Config:
     seed: int = 7
 
     # --- agents -----------------------------------------------------------
+    live_wind: bool = True               # Open-Meteo wind in the server (tests run offline with the default wind)
     auto_approve: bool = False           # True = no human click needed (tests / rehearsal)
     corridor_lookahead_m: float = 1500.0 # how far ahead of the ambulance we clear the road
     corridor_width_m: float = 30.0       # half-width of the corridor buffer
@@ -78,7 +79,7 @@ class Config:
         if p in ("gemini",) or (p == "auto" and gem):
             if gem:
                 from .llm import GEMINI_BASE
-                return "openai", gem, GEMINI_BASE, self.llm_model or "gemini-flash-latest"
+                return "openai", gem, GEMINI_BASE, self.llm_model or "gemini-3.5-flash,gemini-2.5-flash,gemini-flash-latest"
         if p in ("openai",) or (p == "auto" and oai):
             if oai:
                 return "openai", oai, self.llm_base_url or "https://api.openai.com/v1", self.llm_model or "gpt-4o-mini"
