@@ -105,7 +105,10 @@ class Orchestrator:
     # --------------------------------------------------------------- inputs
     async def on_detection(self, det: DetectionIn) -> IncidentState | None:
         async with self._lock:
-            labels = "، ".join(f"{b.label} {b.conf:.0%}" for b in det.boxes) or "إشارة"
+            best: dict[str, float] = {}
+            for b in det.boxes:
+                best[b.label] = max(b.conf, best.get(b.label, 0.0))
+            labels = "، ".join(f"{k} {v:.0%}" for k, v in sorted(best.items(), key=lambda kv: -kv[1])) or "إشارة"
             if self.incident and self.incident.status != IncidentStatus.false_alarm:
                 await self.think("detector", f"{det.camera_id}: {labels}. نفس الحادثة المفتوحة.", kind="event")
                 return self.incident

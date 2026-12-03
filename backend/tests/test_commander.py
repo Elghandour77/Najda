@@ -127,3 +127,12 @@ def test_openai_messages_keep_the_provider_message_verbatim():
     assert r.tool_calls[0]["name"] == "get_wind" and r.tool_calls[0]["id"]
     assert r.raw["tool_calls"][0]["extra_content"]["google"]["thought_signature"] == "SIG"
     assert sent["body"]["reasoning_effort"] == "low"
+
+
+def test_rule_uses_the_strongest_box_per_label():
+    from najda.capabilities.verify import rule_verdict
+    from najda.models import DetectionIn, YoloBox
+    d = DetectionIn(camera_id="C", lat=0, lon=0, boxes=[YoloBox(label="smoke", conf=0.69), YoloBox(label="truck", conf=0.58),
+                                                        YoloBox(label="smoke", conf=0.09)])
+    v = rule_verdict(d)
+    assert v.confirmed and v.confidence == 0.69

@@ -83,10 +83,9 @@ class LLM:
                 return r
             except Exception as e:
                 last = e
-                busy = any(k in str(e) for k in ("503", "429", "overloaded", "UNAVAILABLE", "RESOURCE_EXHAUSTED"))
-                if not busy:
-                    break
-                log.info("model %s busy, trying the next one", model)
+                if any(k in str(e) for k in ("HTTP 401", "HTTP 403")):
+                    break                                   # bad key: no other model will work either
+                log.warning("model %s failed (%s), trying the next one", model, str(e)[:160])
         self._fail(last)
         return None
 

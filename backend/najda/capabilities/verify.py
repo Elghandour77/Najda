@@ -30,7 +30,9 @@ VISION_SYSTEM = (
 
 
 def rule_verdict(d: DetectionIn) -> VlmVerdict:
-    labels = {b.label.lower(): b.conf for b in d.boxes}
+    labels: dict[str, float] = {}
+    for b in d.boxes:                       # strongest box per label (several smoke boxes are common)
+        labels[b.label.lower()] = max(b.conf, labels.get(b.label.lower(), 0.0))
     fire_conf = max([c for l, c in labels.items() if l in FIRE_LABELS] or [0.0])
     crash_conf = max([c for l, c in labels.items() if l in CRASH_LABELS] or [0.0])
     heavy = any(l in HEAVY_LABELS for l in labels)
