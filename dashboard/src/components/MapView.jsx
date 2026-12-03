@@ -41,7 +41,9 @@ export default function MapView({ s, closeMode, onClosed }) {
   useEffect(() => {
     if (!s.mapData || map.current) return
     const m = new maplibregl.Map({ container: ref.current, style: STYLE, center: s.mapData.center, zoom: 13.7, pitch: 0, attributionControl: { compact: true } })
-    m.fitBounds(bounds(s.mapData.edges), { padding: { top: 110, bottom: 130, left: 420, right: 440 }, duration: 0 })
+    const W = ref.current.clientWidth, H = ref.current.clientHeight   // side panels take less room on small screens
+    m.fitBounds(bounds(s.mapData.edges), { padding: { top: Math.min(110, H * 0.12), bottom: Math.min(130, H * 0.14),
+      left: Math.min(420, W * 0.22), right: Math.min(440, W * 0.24) }, duration: 0 })
     map.current = m
     window.__map = m   // handy for scripted demo recordings
     m.on('load', () => {
