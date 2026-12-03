@@ -28,6 +28,7 @@ from .config import Config
 log = logging.getLogger("najda.llm")
 
 GEMINI_BASE = "https://generativelanguage.googleapis.com/v1beta/openai"
+_LAST_GOOD: dict[str, str] = {}      # base url -> the model that answered last time (survives a demo reset)
 
 
 @dataclass
@@ -42,7 +43,8 @@ class LLM:
         self.cfg = cfg
         self.kind, self.key, self.base, models = cfg.llm_backend()
         self.models = [m.strip() for m in models.split(",") if m.strip()]   # tried in order when one is overloaded
-        self.model = self.models[0] if self.models else ""
+        good = _LAST_GOOD.get(self.base or self.kind)
+        self.model = good if good in self.models else (self.models[0] if self.models else "")
         self._down_until = 0.0
         self.last_error: str | None = None
         self.calls = 0
@@ -80,12 +82,13 @@ class LLM:
                     else:
                         r = await self._openai(c, system, messages, tools, max_tokens)
                 self.calls += 1
+                _LAST_GOOD[self.base or self.kind] = model
                 return r
             except Exception as e:
                 last = e
                 if any(k in str(e) for k in ("HTTP 401", "HTTP 403")):
                     break                                   # bad key: no other model will work either
-                log.warning("model %s failed (%s), trying the next one", model, str(e)[:160])
+                log.warning("model %s failed (%s), trying the next one", model, (str(e) or repr(e))[:160])
         self._fail(last)
         return None
 

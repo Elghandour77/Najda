@@ -57,6 +57,9 @@ class Orchestrator:
         self.incident_node: str | None = None
         self.commander = Commander(self)
         self._lock = asyncio.Lock()
+        self._turn = asyncio.Lock()        # one commander turn at a time (it keeps one conversation)
+        self.background_events = False      # server: operator clicks return at once, the commander thinks after
+        self._tasks: set[asyncio.Task] = set()
         self._dead = False          # set on reset: this orchestrator must stop talking to the dashboard
 
     # ------------------------------------------------------------- plumbing
@@ -91,10 +94,22 @@ class Orchestrator:
     def target_node(self) -> str:
         return self.sim.incident_node or self.incident_node or roads.nearest_node(self.sim.G, self.incident.lat, self.incident.lon)
 
+    async def _event_soon(self, text: str):
+        """Operator actions must not wait for the model: in the server the event is handled in the background."""
+        if not self.background_events:
+            await self._event(text)
+            return
+        t = asyncio.create_task(self._event(text))
+        self._tasks.add(t)
+        t.add_done_callback(self._tasks.discard)
+
     async def _event(self, text: str):
         """Hand an event to the commander. A failure never leaves a half-built incident behind."""
         try:
-            await self.commander.handle(text)
+            async with self._turn:
+                if self._dead:
+                    return False
+                await self.commander.handle(text)
         except Exception:
             log.exception("commander failed on %s", text[:40])
             if not self._dead:
@@ -160,7 +175,7 @@ class Orchestrator:
         who = "المشغّل وافق على الخطة" if by == "operator" else "موافقة تلقائية (وضع الاختبار)"
         await self.think("operator", f"{who}. الوحدات اتحركت، والـ controllers بدأوا.", level="action", kind="event")
         await self.push_incident()
-        await self._event("EVENT dispatch_approved by the operator. Units are moving; the corridor and evacuation "
+        await self._event_soon("EVENT dispatch_approved by the operator. Units are moving; the corridor and evacuation "
                           "controllers are now running.")
 
     async def close_road(self, lat: float, lon: float):
@@ -172,13 +187,13 @@ class Orchestrator:
         name = self.sim.G[u][v].get("name", "") or "طريق"
         await self.think("operator", f"قفلت طريق ({name}).", level="warn", data={"edge": coords}, kind="event")
         if self.incident and self.incident.status in (IncidentStatus.dispatched, IncidentStatus.on_scene):
-            await self._event(f"EVENT road_closed: the operator closed a segment of {name}. Units may be affected.")
+            await self._event_soon(f"EVENT road_closed: the operator closed a segment of {name}. Units may be affected.")
 
     async def set_network(self, down: bool):
         self.ctx.network_down = down
         await self.think("system", "شبكة الموبايل وقعت." if down else "شبكة الموبايل رجعت.", level="warn", kind="event")
         if self.incident and self.incident.status in (IncidentStatus.dispatched, IncidentStatus.on_scene):
-            await self._event("EVENT network_down: the mobile network is down in the area." if down
+            await self._event_soon("EVENT network_down: the mobile network is down in the area." if down
                               else "EVENT network_up: the mobile network is back.")
 
     async def replan_routes(self) -> tuple[list[tuple[str, float, float]], int]:

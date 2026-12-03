@@ -136,3 +136,29 @@ def test_rule_uses_the_strongest_box_per_label():
                                                         YoloBox(label="smoke", conf=0.09)])
     v = rule_verdict(d)
     assert v.confirmed and v.confidence == 0.69
+
+
+def test_operator_click_does_not_wait_for_the_model():
+    import time
+
+    class Slow(FakeLLM):
+        async def chat(self, *a):
+            await asyncio.sleep(1.5)
+            return Reply("تمام.", [])
+
+    async def go():
+        cfg = Config()
+        sim = Simulation(roads.build_synthetic(), cfg)
+        orch = Orchestrator(sim, MemoryBus(), cfg, llm=Slow([]))
+        orch.llm.online = False                      # scripted planning, then a slow model for the approval event
+        await orch.on_detection(orch.scripted_detection())
+        orch.llm.online = True
+        orch.background_events = True
+        t0 = time.time()
+        await orch.approve()
+        took = time.time() - t0
+        await asyncio.sleep(1.8)                     # the commander finishes in the background
+        return took, orch
+    took, orch = asyncio.run(go())
+    assert took < 0.5
+    assert orch.incident.status.value == "dispatched"

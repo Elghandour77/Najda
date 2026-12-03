@@ -66,6 +66,7 @@ class World:
         self.sim = Simulation(roads.get_graph(self.cfg.graph_path), self.cfg)
         self.orch = Orchestrator(self.sim, self.hub, self.cfg, live_wind=self.cfg.live_wind)
         self.orch.llm.forced_off = self.commander_mode == "scripted"
+        self.orch.background_events = True
         self.speed = 1.0
 
 
@@ -178,6 +179,12 @@ def live_position(p: Position):
 @app.get("/api/live/positions")
 def live_positions():
     return [p.model_dump(mode="json") for p in live.active_positions()]
+
+
+@app.get("/favicon.ico", include_in_schema=False)
+def favicon():
+    from fastapi import Response
+    return Response(status_code=204)
 
 
 @app.get("/api/health")
