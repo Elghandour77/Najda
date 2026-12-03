@@ -132,7 +132,7 @@ def build_places(D: nx.DiGraph, lat: float, lon: float, features: list[dict]) ->
         stations[f"إسعاف {h['name']}"] = {"node": n, "units": {"ambulance": 2 if i == 0 else 1}}
 
     # two cars that stand in for real phones: upstream of the fire, driving towards it
-    p1, p2 = _walk(D, incident, 1500, forward=False), _walk(D, incident, 1100, forward=False)
+    p1, p2 = _walk(D, incident, 1500, forward=False), _walk(D, incident, 2800, forward=False)
     towards = _walk(D, incident, 2200, forward=True)
     # road ends for traffic: the farthest nodes in 8 directions
     ends = []
