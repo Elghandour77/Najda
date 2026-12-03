@@ -1,11 +1,21 @@
 # NAJDA · نجدة
 **Agentic AI for road emergency response.** Team PixelByte, New Mansoura University. AI Summit 2026 Hackathon, Track 2.
 
-A camera sees a fuel-tanker fire. Six AI agents confirm it, size the danger zone, propose the fastest ambulance and
-fire units, wait for a human "go", then clear the road ahead of the units and guide nearby drivers to safe exits
-with Egyptian-Arabic voice alerts. If the network fails, a BLE beacon on the ambulance keeps warning cars.
+A YOLO detector on a road camera sees smoke or fire and wakes the **Incident Commander**: one LLM agent that acts only
+through tools. It verifies the frame with a vision model, sizes the danger zone from ERG 2024 and live wind, ranks units
+and hospitals on the real road graph, and proposes a dispatch that a **human must approve**. Two real-time controllers
+(no LLM, every second) then clear the road ahead of the units and send cars heading into the zone to a safe exit, with
+Egyptian-Arabic voice alerts. If the network fails, a BLE beacon on each unit keeps warning nearby cars.
+
+**What is an agent here, precisely:** one LLM agent (`commander.py`) with 11 tools (`tools.py`). The detector is a
+perception model, and the corridor and evacuation controllers are deterministic code. Safety rules live in the tools.
 
 ![architecture](docs/architecture.png)
+
+## Model key
+Put one key in `najda/.env` (never commit it): `GEMINI_API_KEY=...` (free at aistudio.google.com) or `ANTHROPIC_API_KEY=...`.
+Without a key the commander runs a scripted policy that calls the same tools, and the dashboard says so.
+Windows: `setup_windows.bat` (install + key check + real roads), then `record_demo.bat` (records the demo clips).
 
 ## Run the demo (2 minutes)
 Needs Python 3.11+ and Node 18+.
@@ -31,8 +41,11 @@ Tests: `cd backend && python -m pytest`
 ## Repository
 | Folder | What | Owner |
 |---|---|---|
-| `backend/najda/agents/` | detection, triage, dispatch, corridor, evacuation agents | Agents |
-| `backend/najda/orchestrator.py` | LangGraph pipeline, human approval, re-planning, live loop | Agents |
+| `backend/najda/commander.py` | the Incident Commander: LangGraph tool-calling loop + scripted fallback | Agent |
+| `backend/najda/tools.py`, `capabilities/` | the 11 tools and the safety checks inside them | Agent |
+| `backend/najda/llm.py` | Gemini (OpenAI-compatible) and Claude back-ends | Agent |
+| `backend/najda/corridor.py`, `evacuation.py` | the two real-time controllers (no LLM) | Controllers |
+| `backend/najda/orchestrator.py` | events, human approval, dispatch execution, 1 Hz controller loop | Integration |
 | `backend/najda/sim.py`, `roads.py` | traffic simulation and road graph (synthetic or OpenStreetMap) | Simulation |
 | `backend/najda/server.py` | FastAPI REST + WebSocket | Integration |
 | `dashboard/` | React + MapLibre operations room | Frontend |
@@ -44,6 +57,7 @@ Tests: `cd backend && python -m pytest`
 
 ## Honest notes
 - Time savings shown on the dashboard come from the traffic **simulation** and its stated assumptions.
-- Without `ANTHROPIC_API_KEY` the system runs fully offline: verification uses YOLO-label rules and the agents' Arabic
-  explanations use templates. With a key, Claude verifies frames and writes the explanations.
+- Without a model key the commander runs a scripted policy (same tools, fixed order); verification then uses a rule on
+  the YOLO labels. The dashboard always shows which mode is running.
+- The detector is zero-shot YOLOE today; smoke scores on our test clip were 0.1-0.7. Fine-tuning on D-Fire is planned.
 - Hazard radius for a burning tank truck follows ERG Guide 128 (800 m). Other radii are project defaults.

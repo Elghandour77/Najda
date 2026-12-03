@@ -7,6 +7,7 @@ if "%PY%"=="" where py >nul 2>nul && set PY=py -3
 set NAJDA_GRAPH_PATH=%~dp0backend\data\real_road.graphml
 set PYTHONIOENCODING=utf-8
 echo ===== record started %date% %time% ===== > record.log
+%PY% -m playwright install ffmpeg >> record.log 2>&1
 start "najda-server" /min cmd /c "cd /d %~dp0backend && %PY% -m uvicorn najda.server:app --port 8000 > %~dp0server.log 2>&1"
 timeout /t 10 /nobreak >nul
 %PY% -u video\record_agents.py %* >> record.log 2>&1

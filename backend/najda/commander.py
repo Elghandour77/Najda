@@ -120,8 +120,10 @@ def _args(a: dict) -> str:
         return "()"
     parts = []
     for k, v in a.items():
+        if k.endswith("_ar"):
+            continue                              # free text is shown in the tool's result line instead
         v = ",".join(map(str, v)) if isinstance(v, list) else str(v)
-        parts.append(f"{k}={v[:40]}")
+        parts.append(f"{k}=\u2068{v[:40]}\u2069")   # isolate Arabic values inside the LTR call line
     return "(" + ", ".join(parts) + ")"
 
 

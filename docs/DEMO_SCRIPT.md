@@ -1,20 +1,24 @@
-# Demo video: 3:00 (fits both the 3-minute and 5-minute rules)
-Record the dashboard full-screen at 1920×1080. Sim speed 1×. Voice-over in Egyptian Arabic, on-screen text in English.
+# NAJDA demo video: 3:00 script
 
-| Time | On screen | Voice-over |
+Clips come from `record_demo.bat` (`video/out/*.mp4`, one per scene). Voice-over in English with Arabic
+subtitles, or Egyptian Arabic with English subtitles; pick one and keep it. Every sentence below is something
+the prototype really does. Do not add claims.
+
+| Time | Picture | Voice-over (English) |
 |---|---|---|
-| 0:00–0:12 | Black. White number counts up to **5,829** | "سنة 2025، 5,829 واحد ماتوا على طرق مصر. وأول دقايق بعد الحادثة هي اللي بتفرق." |
-| 0:12–0:32 | Three lines appear: Late detection · Blocked access · Secondary danger | "المشكلة في تلات حاجات: محدش بيعرف بالحادثة غير لما حد يتصل، والإسعاف بيتزنق في نفس الزحمة، واللي جاي على الحريقة مش عارف يهرب فين." |
-| 0:32–0:45 | Title: **NAJDA · نجدة**, six agent names | "نجدة: ست وكلاء ذكاء اصطناعي بيديروا أول استجابة لوحدهم، والإنسان هو اللي بيدّي الإذن." |
-| 0:45–1:05 | Dashboard. Click **▶ تشغيل السيناريو**. Zoom on the agent panel as lines appear | "كاميرا على الدائري لقطت نار ودخان. وكيل التأكيد بص على الصورة: تانك وقود. وكيل التقييم حدد منطقة خطر 800 متر، ممدودة مع الريح." |
-| 1:05–1:20 | Green button pulses. Click **✓ موافقة** | "وكيل الإرسال اختار أسرع مطافي وإسعاف، ومستني موافقة المشغّل. ولا عربية بتتحرك من غير إنسان." |
-| 1:20–1:45 | Units move, cars turn green, alerts list fills | "دلوقتي كل ثانية: وكيل الممر بيقول للعربيات اللي قدام الإسعاف: افسح يمين. ووكيل الإخلاء بيطلّع اللي داخلين على الخطر من أقرب مخرج." |
-| 1:45–1:55 | Cut to a phone (or the alerts feed): "اطلع من مخرج 3" + voice | (let the phone's voice play) |
-| 1:55–2:10 | Click **⛔ قفل طريق**, click the ambulance's road. Route redraws | "طريق اتقفل؟ الوكلاء بيعيدوا التخطيط في ثانية." |
-| 2:10–2:22 | Click **📡 قطع الشبكة**. "BLE" tags appear (or film the car-unit ESP32 beeping as the model ambulance passes) | "النت وقع؟ الإسعاف نفسه بيبعت التحذير بالبلوتوث للعربيات اللي جنبه." |
-| (optional, +15 s) | Phone in Cairo mode: search a place, start, tap "اعمل حادثة تجريبية" → red alert → new route | "ونفس العقل جوه تطبيق للناس على خريطة القاهرة الحقيقية: أحسن طريق، وبعيد عن أي حادثة." |
-| 2:22–2:35 | Zoom on metrics: 5.7 → 1.7 min, −70% | "في المحاكاة: أول إسعاف بيوصل في أقل من دقيقتين بدل ست دقايق." |
-| 2:35–2:50 | Architecture image | "مبني بـLangGraph وYOLO وClaude وخرايط OpenStreetMap. ومن غير تعرّف على وشوش أو أرقام عربيات." |
-| 2:50–3:00 | Logo + "Team PixelByte · New Mansoura University" | "نجدة. عشان الدقيقة بتفرق." |
+| 0:00-0:15 | Black screen, white text, one line at a time: "25 November 2026 · Ring Road, Al-Warraq, Giza" / "A petroleum tanker overturned and caught fire" / "31 dead · about 27 vehicles burned" / small: "Sources: Ministry of Health, Public Prosecution" | (silence or low music) |
+| 0:15-0:25 | Title: **NAJDA · نجدة** / "An AI incident commander for the first minutes" | "The fire spread to cars caught in the traffic around it. NAJDA is built for those first minutes." |
+| 0:25-0:45 | `detect.mp4` | "A YOLO model watches a road camera. This is real detector output on stock footage. When smoke persists across frames, it wakes the commander." |
+| 0:45-1:05 | `verify.mp4` | "The Incident Commander is one AI agent that works only through tools. Its first call: a vision model checks the raw frame. No confirmation, no dispatch." |
+| 1:05-1:25 | `zone.mp4` | "For a burning tank truck, the Emergency Response Guidebook says isolate 800 metres. The agent fetches that rule and the live wind; the radius comes from the rule, not from the model." |
+| 1:25-1:50 | `dispatch.mp4` | "It ranks fire units, ambulances and hospitals by travel time on the real roads of Warraq, and proposes a plan. Nothing moves until a human approves." |
+| 1:50-2:10 | `corridor.mp4` | "Then two controllers take over, every second, with no AI in the loop. Cars ahead of the ambulance hear: move right." |
+| 2:10-2:30 | `evac.mp4` | "Cars heading into the danger zone are sent to the nearest exit ahead of them, in Egyptian Arabic." |
+| 2:30-2:48 | `replan.mp4` | "A road closes: the agent wakes up and re-plans. The network drops: each ambulance keeps warning nearby cars over Bluetooth." |
+| 2:48-3:00 | Figure 1 (architecture) then team card | "One agent, eleven tools, two controllers, and a human in charge. Times shown are simulation estimates. NAJDA, by PixelByte, New Mansoura University." |
 
-Tips: hide the mouse when not clicking; record twice and keep the cleaner run; if the hall Wi-Fi is weak the system still runs fully offline (map tiles aside).
+On-screen notes to keep (small, bottom corner):
+- 0:25-0:45: "Stock footage (Pexels), not the Warraq incident"
+- 1:05-2:48: "Simulation on OpenStreetMap roads, Ring Road at Warraq"
+
+Do not use real footage or photos of the Warraq victims or vehicles.
