@@ -1,0 +1,174 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#000000">
+<title>نجدة · جهاز العربية</title>
+<style>
+  :root { --bg:#000; --card:#111113; --line:rgba(255,255,255,.12); --text:#f5f5f7; --dim:#8e8e93;
+          --safe:#30d158; --caution:#ffd60a; --danger:#ff453a; }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { background: var(--bg); color: var(--text); font: 16px/1.5 -apple-system, "SF Pro Text", "Segoe UI", Tahoma, sans-serif;
+         min-height: 100dvh; padding: max(20px, env(safe-area-inset-top)) 18px 28px; }
+  header { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 18px; }
+  header b { font-size: 20px; } header b span { color: var(--danger); }
+  header small { color: var(--dim); font-size: 13px; }
+  .ring { width: min(72vw, 300px); aspect-ratio: 1; margin: 8px auto 18px; border-radius: 50%; display: grid; place-items: center;
+          border: 10px solid var(--line); transition: border-color .25s, box-shadow .25s; text-align: center; }
+  .ring.l0 { border-color: rgba(48,209,88,.55); }
+  .ring.l1 { border-color: var(--caution); box-shadow: 0 0 60px rgba(255,214,10,.25); }
+  .ring.l2 { border-color: var(--danger); box-shadow: 0 0 80px rgba(255,69,58,.45); animation: pulse .48s infinite; }
+  @keyframes pulse { 50% { box-shadow: 0 0 20px rgba(255,69,58,.15); } }
+  .ring .big { font-size: 30px; font-weight: 700; } .ring .sub { color: var(--dim); font-size: 14px; margin-top: 4px; padding: 0 22px; }
+  .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 16px; }
+  .cell { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 10px; text-align: center; }
+  .cell .v { font-size: 20px; font-weight: 600; direction: ltr; } .cell .k { color: var(--dim); font-size: 12px; }
+  button { width: 100%; padding: 15px; border-radius: 14px; border: 0; font: inherit; font-weight: 600; margin-bottom: 10px; cursor: pointer; }
+  .primary { background: var(--text); color: #000; } .ghost { background: var(--card); color: var(--text); border: 1px solid var(--line); }
+  .row { display: flex; gap: 10px; } .row button { flex: 1; }
+  .msg { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 14px; font-size: 14px; color: #d1d1d6; margin-bottom: 12px; }
+  .msg code, .msg b { color: var(--text); } .msg code { direction: ltr; unicode-bidi: embed; font-family: ui-monospace, Menlo, monospace; font-size: 13px; }
+  details { margin-top: 6px; } summary { color: var(--dim); font-size: 14px; cursor: pointer; padding: 6px 0; }
+  ol { padding-right: 20px; font-size: 14px; color: #d1d1d6; } li { margin: 6px 0; }
+  .mode { text-align: center; color: var(--dim); font-size: 13px; min-height: 20px; margin-bottom: 10px; }
+  .hidden { display: none; }
+</style>
+</head>
+<body>
+<header><b><span>نجدة</span> · جهاز العربية</b><small>NAJDA-RF</small></header>
+
+<div class="ring l0" id="ring"><div><div class="big" id="word">جاهز</div><div class="sub" id="hint">اضغط «ابدأ» تحت</div></div></div>
+<div class="mode" id="mode"></div>
+
+<div class="grid">
+  <div class="cell"><div class="v" id="rssi">–</div><div class="k">RSSI dBm</div></div>
+  <div class="cell"><div class="v" id="dist">–</div><div class="k">المسافة تقريبًا</div></div>
+  <div class="cell"><div class="v" id="trend">–</div><div class="k">الإشارة dB/s</div></div>
+</div>
+
+<button class="primary" id="listen">ابدأ: اسمع إشارة الإسعاف</button>
+<div class="row">
+  <button class="ghost" id="demo">تجربة من غير بلوتوث</button>
+  <button class="ghost" id="mute">الصوت: شغال</button>
+</div>
+
+<div class="msg hidden" id="err"></div>
+
+<details>
+  <summary>إزاي أشغّله على الموبايل؟</summary>
+  <ol>
+    <li>الموبايل ده يبقى <b>جهاز العربية</b>: أندرويد + Chrome.</li>
+    <li>افتح في Chrome: <code>chrome://flags/#enable-experimental-web-platform-features</code> وخليه <b>Enabled</b> ثم <b>Relaunch</b>.</li>
+    <li>شغّل البلوتوث والـ Location، وارجع للصفحة دي واضغط «ابدأ» ووافق على «الأجهزة القريبة».</li>
+    <li><b>الإسعاف</b>: بوردة ESP32 عليها <code>najda_rf_beacon</code>، أو موبايل أندرويد تاني عليه nRF Connect ← Advertiser ← Manufacturer Data: Company <code>0xFFFF</code> و Data <code>4E4A44020101013B</code> (Non-connectable، Low latency، TX High).</li>
+    <li>قرّب الإسعاف من جهاز العربية وابعده: هتشوف «انتبه» ثم «وسّع يمين».</li>
+  </ol>
+</details>
+<details>
+  <summary>بيشتغل إزاي؟</summary>
+  <ol>
+    <li>كل رسالة من الإسعاف بيتقاس RSSI بتاعها (قوة الإشارة).</li>
+    <li>فلتر Kalman بيطلّع مستوى الإشارة وسرعة تغيّرها (dB في الثانية).</li>
+    <li>شجرة قرار صغيرة، اتدرّبت على محاكاة للراديو، بتقرر 4 مرات في الثانية: آمن / انتبه / وسّع. نفس الكود ونفس الشجرة اللي على الـ ESP32.</li>
+  </ol>
+</details>
+
+<script type="module">
+import { Tracker, parse, distanceM, SAFE, CAUTION, DANGER } from "./najda_rf.js";
+import { CFG } from "./model.js";
+
+const $ = id => document.getElementById(id);
+const WORDS = [["آمن", "بعيد أو بيبعد عنك"], ["انتبه", "إسعاف جاي ناحيتك، جهّز نفسك"], ["وسّع يمين", "الإسعاف وراك دلوقتي"]];
+let tracker = new Tracker(), muted = false, running = false, demoTimer = null, scanObj = null;
+const clock = () => performance.now() / 1000;
+
+// ---- sound and vibration (Web Audio needs a tap first, which the buttons provide) ----
+let ctx, osc, gain;
+function audio() {
+  if (ctx) return;
+  ctx = new (window.AudioContext || window.webkitAudioContext)();
+  osc = ctx.createOscillator(); gain = ctx.createGain(); gain.gain.value = 0;
+  osc.type = "square"; osc.frequency.value = 2400; osc.connect(gain).connect(ctx.destination); osc.start();
+}
+let level = SAFE, lastVib = 0;
+setInterval(() => {
+  const ms = performance.now();
+  const on = level === DANGER ? ms % 240 < 120 : level === CAUTION ? ms % 1200 < 150 : false;
+  if (gain) gain.gain.setTargetAtTime(on && !muted ? 0.15 : 0, ctx.currentTime, 0.005);
+  if (navigator.vibrate && !muted && ms - lastVib > (level === DANGER ? 480 : 1200) && level > SAFE) {
+    navigator.vibrate(level === DANGER ? [120, 120, 120] : 150); lastVib = ms;
+  }
+}, 20);
+
+// ---- the decision loop, 4 times a second like the board ----
+setInterval(() => {
+  if (!running) return;
+  const { level: lv, track } = tracker.worst(clock());
+  level = lv;
+  $("ring").className = "ring l" + lv;
+  $("word").textContent = WORDS[lv][0];
+  $("hint").textContent = track && track.lastT > 0 && clock() - track.lastT < CFG.LOST_S
+    ? (track.type === 2 ? "مطافي" : "إسعاف") + " رقم " + track.id + " · " + WORDS[lv][1]
+    : "مفيش عربية طوارئ قريبة";
+  const live = track && clock() - track.lastT < CFG.LOST_S;
+  $("rssi").textContent = live ? Math.round(track.filt) : "–";
+  $("dist").textContent = live ? "≈" + Math.round(distanceM(track.filt, track.p1m)) + "م" : "–";
+  $("trend").textContent = live ? (track.kf.v > 0 ? "+" : "") + track.kf.v.toFixed(1) : "–";
+}, 1000 / CFG.DECIDE_HZ);
+
+function packet(bytes, rssi) {
+  const p = parse(bytes);
+  if (!p) return;
+  tracker.get(p.type, p.id, p.p1m).add(clock(), rssi);
+}
+function showErr(html) { const e = $("err"); e.innerHTML = html; e.classList.remove("hidden"); }
+function stopDemo() { if (demoTimer) { clearTimeout(demoTimer); demoTimer = null; } }
+
+// ---- real Bluetooth (Chrome on Android with the experimental flag) ----
+$("listen").onclick = async () => {
+  audio(); stopDemo(); $("err").classList.add("hidden");
+  if (!navigator.bluetooth || !navigator.bluetooth.requestLEScan) {
+    showErr("المتصفح ده مش بيسمح لصفحات الويب تسمع إشارات البلوتوث. استخدم <b>Chrome على أندرويد</b> وفعّل " +
+            "<code>chrome://flags/#enable-experimental-web-platform-features</code> ثم Relaunch. " +
+            "أو جرّب «تجربة من غير بلوتوث».");
+    return;
+  }
+  try {
+    scanObj = await navigator.bluetooth.requestLEScan({ filters: [{ manufacturerData: [{ companyIdentifier: 0xFFFF }] }],
+                                                        keepRepeatedDevices: true });
+    navigator.bluetooth.addEventListener("advertisementreceived", e => {
+      const dv = e.manufacturerData && e.manufacturerData.get(0xFFFF);
+      if (dv && e.rssi != null) packet(new Uint8Array(dv.buffer, dv.byteOffset, dv.byteLength), e.rssi);
+    });
+    tracker = new Tracker(); running = true;
+    $("mode").textContent = "بيسمع البلوتوث… قرّب الإسعاف";
+    if (navigator.wakeLock) navigator.wakeLock.request("screen").catch(() => {});
+  } catch (err) {
+    showErr("ماقدرتش أبدأ البحث: " + err.message + "<br>اتأكد إن البلوتوث والـ Location شغالين وإنك وافقت على «الأجهزة القريبة».");
+  }
+};
+
+// ---- demo: a recorded (simulated) overtaking replayed through the same logic ----
+$("demo").onclick = async () => {
+  audio(); stopDemo(); $("err").classList.add("hidden"); if (scanObj) { scanObj.stop(); scanObj = null; }
+  const run = await (await fetch("demo_run.json")).json();
+  tracker = new Tracker(); running = true;
+  const t0 = clock(), bytes = new Uint8Array([78, 74, 68, 2, 1, 1, 1, -run.p1m]);
+  let i = 0;
+  const tick = () => {
+    const t = clock() - t0;
+    while (i < run.pt.length && run.pt[i] <= t) { packet(bytes, run.pr[i]); i++; }
+    const gap = -run.start_behind + run.v_rel * t;
+    $("mode").textContent = t < run.T
+      ? `تجربة (محاكاة): إسعاف أسرع منك بـ 30 كم/س · الحقيقي: ${gap < 0 ? "ورا" : "قدام"} ${Math.abs(Math.round(gap))} م`
+      : "خلصت التجربة";
+    if (t < run.T + 4) demoTimer = setTimeout(tick, 30); else { running = false; level = SAFE; demoTimer = null; }
+  };
+  tick();
+};
+
+$("mute").onclick = () => { muted = !muted; $("mute").textContent = muted ? "الصوت: مكتوم" : "الصوت: شغال"; };
+</script>
+</body>
+</html>
