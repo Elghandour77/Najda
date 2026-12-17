@@ -18,3 +18,7 @@ vision/*.pt
 vision/*.ts
 *.pt
 video/web_demo_build/
+rf/ml/native/*.so
+rf/ml/native/model_*/
+rf/ml/native/sweep_*/
+rf/ml/native/rule_*/

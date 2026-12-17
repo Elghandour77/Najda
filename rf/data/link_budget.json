@@ -1,0 +1,86 @@
+{
+  "f_hz": 2440000000.0,
+  "lambda_m": 0.12286576147540984,
+  "sensitivity_dbm": -97.0,
+  "two_ray_breakpoint_m": 97.7,
+  "fresnel_midpoint_radius_m": {
+    "10": 0.55,
+    "25": 0.88,
+    "50": 1.24,
+    "100": 1.75
+  },
+  "skin_depth_steel_um": 0.38,
+  "skin_depth_aluminium_um": 1.66,
+  "glass_reflection_coeff": -0.42,
+  "glass_two_face_loss_db": 1.69,
+  "doppler_hz": {
+    "10": 81,
+    "20": 163,
+    "30": 244
+  },
+  "range_table_m": [
+    {
+      "tx_dbm": -12,
+      "n2_open": 55,
+      "n25_open": 25,
+      "n2_car": 22,
+      "n25_car": 12,
+      "n3_car": 8
+    },
+    {
+      "tx_dbm": -6,
+      "n2_open": 110,
+      "n25_open": 43,
+      "n2_car": 44,
+      "n25_car": 21,
+      "n3_car": 12
+    },
+    {
+      "tx_dbm": 0,
+      "n2_open": 219,
+      "n25_open": 75,
+      "n2_car": 87,
+      "n25_car": 36,
+      "n3_car": 20
+    },
+    {
+      "tx_dbm": 6,
+      "n2_open": 437,
+      "n25_open": 129,
+      "n2_car": 174,
+      "n25_car": 62,
+      "n3_car": 31
+    },
+    {
+      "tx_dbm": 9,
+      "n2_open": 617,
+      "n25_open": 171,
+      "n2_car": 246,
+      "n25_car": 82,
+      "n3_car": 39
+    }
+  ],
+  "warning_time_s_at_9dbm_n25_car": {
+    "10": 20.4,
+    "20": 10.2,
+    "40": 5.1,
+    "60": 3.4
+  },
+  "inputs": {
+    "tx_dbm": [
+      -12,
+      -6,
+      0,
+      6,
+      9
+    ],
+    "antenna_gain_dbi": 0.0,
+    "h_tx_m": 2.5,
+    "h_rx_m": 1.2,
+    "fade_margin_db": 10,
+    "car_body_loss_db": 8,
+    "steel_resistivity": 1.4e-07,
+    "steel_mur": 100.0,
+    "glass_er": 6.0
+  }
+}

@@ -69,7 +69,7 @@ Tests: `cd backend && python -m pytest`
 | `dashboard/` | React + MapLibre operations room | Frontend |
 | `backend/najda/static/driver.html` | driver page in the simulation: `/driver` | Mobile |
 | `backend/najda/static/cairo.html`, `live.py` | public app on the real Cairo map: search, routing, avoids live incidents: `/cairo` | Mobile |
-| `firmware/` | ESP32 beacon (ambulance) + car unit that beeps offline | Hardware |
+| `rf/` | NAJDA-RF: ESP32 beacon (ambulance) + in-car unit that warns offline, with its ML model and measurement tools ([rf/README.md](rf/README.md)) | Hardware |
 | `vision/` | YOLO camera runner + precision/recall evaluation | Vision |
 | `docs/` | contract, architecture, team tasks, demo script | Everyone |
 

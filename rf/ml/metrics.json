@@ -1,0 +1,105 @@
+{
+  "zones_m": {
+    "danger": 25.0,
+    "caution": 60.0
+  },
+  "depth": 3,
+  "alpha": 1.0,
+  "leaves": 8,
+  "train_runs": 1500,
+  "test_runs": 500,
+  "calibrated": false,
+  "calib": null,
+  "model": {
+    "macro_f1": 0.537,
+    "recall_danger": 0.567,
+    "overtakes": 366,
+    "audible_before_25m_pct": 85.8,
+    "warned_before_25m_pct": 55.5,
+    "median_warning_lead_s": 4.0,
+    "median_danger_vs_25m_s": -2.1,
+    "needless_alarm_pct": 7.25,
+    "median_alarm_after_pass_s": 1.6,
+    "confusion": [
+      [
+        68982,
+        3460,
+        5403
+      ],
+      [
+        14059,
+        2355,
+        1549
+      ],
+      [
+        8352,
+        4026,
+        16236
+      ]
+    ]
+  },
+  "rule_distance_slope": {
+    "macro_f1": 0.554,
+    "recall_danger": 0.768,
+    "overtakes": 366,
+    "audible_before_25m_pct": 85.8,
+    "warned_before_25m_pct": 77.0,
+    "median_warning_lead_s": 5.8,
+    "median_danger_vs_25m_s": -0.5,
+    "needless_alarm_pct": 20.72,
+    "median_alarm_after_pass_s": 1.5,
+    "confusion": [
+      [
+        57643,
+        8941,
+        11261
+      ],
+      [
+        9942,
+        3735,
+        4286
+      ],
+      [
+        4140,
+        2487,
+        21987
+      ]
+    ]
+  },
+  "old_firmware_rssi_threshold": {
+    "macro_f1": 0.494,
+    "recall_danger": 0.726,
+    "overtakes": 366,
+    "audible_before_25m_pct": 85.8,
+    "warned_before_25m_pct": 48.1,
+    "median_warning_lead_s": 3.5,
+    "median_danger_vs_25m_s": -0.2,
+    "needless_alarm_pct": 9.51,
+    "median_alarm_after_pass_s": 0.5,
+    "confusion": [
+      [
+        68809,
+        0,
+        9036
+      ],
+      [
+        14053,
+        0,
+        3910
+      ],
+      [
+        7843,
+        0,
+        20771
+      ]
+    ]
+  },
+  "importance": {
+    "mean_pathloss_db": 0.859,
+    "std_db": 0.0,
+    "slope_db_s": 0.0,
+    "rate_pps": 0.0,
+    "filt_pathloss_db": 0.091,
+    "trend_db_s": 0.05
+  }
+}
