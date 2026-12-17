@@ -11,16 +11,43 @@ import sys
 import threading
 import time
 import tkinter as tk
+from pathlib import Path
 
 SAFE, CAUTION, DANGER = 0, 1, 2
 VEHICLE_AR = {"ambulance": "عربية إسعاف", "fire": "عربية مطافي"}
 TEXT = {
-    CAUTION: ("انتبه", "{v} جاية ناحيتك", "خليك على يمين الطريق واستعد تفسحلها"),
-    DANGER: ("وسّع يمين دلوقتي", "{v} قريبة جداً منك", "افسح الطريق فوراً"),
+    CAUTION: ("انتبه", "{v} جاية وراك", "خليك على يمين الطريق"),
+    DANGER: ("وسع يمين حالا", "{v} قريبة منك جدا", "افسح لها الطريق"),
 }
 BG = {CAUTION: "#ffcc00", DANGER: "#ff3b30"}
 FG = {CAUTION: "#111111", DANGER: "#ffffff"}
 FONT = "Segoe UI" if sys.platform.startswith("win") else "DejaVu Sans"
+SIZES = (46, 26, 18, 18)                 # title, vehicle line, hint, distance
+
+# Tk does not join Arabic letters on every system, so the lines are drawn as pictures:
+# arabic_reshaper picks the joined letter forms, python-bidi puts them right-to-left, Pillow draws them.
+try:
+    import arabic_reshaper
+    from bidi import get_display
+    from PIL import Image, ImageDraw, ImageFont, ImageTk
+    _FONT_FILES = [r"C:\Windows\Fonts\tahomabd.ttf", r"C:\Windows\Fonts\arialbd.ttf",
+                   r"C:\Windows\Fonts\segoeuib.ttf", "/System/Library/Fonts/Supplemental/Arial Bold.ttf",
+                   "/usr/share/fonts/truetype/noto/NotoSansArabic-Bold.ttf",
+                   "/usr/share/fonts/truetype/noto/NotoNaskhArabic-Bold.ttf",
+                   "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"]
+    _FONT_FILE = next(f for f in _FONT_FILES if Path(f).exists())
+    _fonts = {}
+
+    def line_image(text, size, fg, bg):
+        f = _fonts.get(size) or _fonts.setdefault(size, ImageFont.truetype(_FONT_FILE, size,
+                                                                          layout_engine=ImageFont.Layout.BASIC))
+        shown = get_display(arabic_reshaper.reshape(text))
+        x0, y0, x1, y1 = f.getbbox(shown)
+        im = Image.new("RGB", (max(1, x1 - x0 + 8), int(size * 1.45)), bg)
+        ImageDraw.Draw(im).text((4 - x0, (im.height - (y1 - y0)) // 2 - y0), shown, font=f, fill=fg)
+        return ImageTk.PhotoImage(im)
+except Exception:                         # missing packages or font: Tk draws the text itself
+    line_image = None
 
 
 class Popup:
@@ -37,19 +64,24 @@ class Popup:
             r.attributes("-alpha", 0.96)
         except tk.TclError:
             pass
-        w, h = 720, 230
+        w, h = 720, 215
         x = (r.winfo_screenwidth() - w) // 2
         self.geom = f"{w}x{h}+{x}+40"
         r.geometry(self.geom)
         self.frame = tk.Frame(r, bd=0)
         self.frame.pack(fill="both", expand=True)
-        self.title = tk.Label(self.frame, font=(FONT, 40, "bold"))
-        self.sub = tk.Label(self.frame, font=(FONT, 22, "bold"))
-        self.hint = tk.Label(self.frame, font=(FONT, 15))
-        self.dist = tk.Label(self.frame, font=(FONT, 15))
-        for wdg in (self.title, self.sub, self.hint, self.dist):
-            wdg.pack(pady=(6, 0))
-        for wdg in (r, self.frame, self.title, self.sub, self.hint, self.dist):
+        self.inner = tk.Frame(self.frame, bd=0)
+        self.inner.pack(expand=True)          # keeps the lines centred
+        self.title = tk.Label(self.inner, font=(FONT, 40, "bold"))
+        self.sub = tk.Label(self.inner, font=(FONT, 22, "bold"))
+        self.hint = tk.Label(self.inner, font=(FONT, 15))
+        self.dist = tk.Label(self.inner, font=(FONT, 15))
+        self.lines = [self.title, self.sub, self.hint, self.dist]
+        self.texts = ["", "", "", ""]
+        self.pics = []                      # keep the pictures alive while Tk shows them
+        for wdg in self.lines:
+            wdg.pack(pady=(4, 0))
+        for wdg in (r, self.frame, self.inner, self.title, self.sub, self.hint, self.dist):
             wdg.bind("<Button-1>", self.dismiss)
         r.withdraw()
         r.after(100, self.poll)
@@ -60,10 +92,15 @@ class Popup:
         self.root.withdraw()
 
     def paint(self, bg, fg):
-        for wdg in (self.root, self.frame, self.title, self.sub, self.hint, self.dist):
+        for wdg in (self.root, self.frame, self.inner, *self.lines):
             wdg.configure(bg=bg)
-        for wdg in (self.title, self.sub, self.hint, self.dist):
-            wdg.configure(fg=fg)
+        if line_image:
+            self.pics = [line_image(t, sz, fg, bg) if t else None for t, sz in zip(self.texts, SIZES)]
+            for wdg, pic in zip(self.lines, self.pics):
+                wdg.configure(image=pic or "", text="")
+        else:
+            for wdg, t in zip(self.lines, self.texts):
+                wdg.configure(fg=fg, text=t)
 
     def show(self, msg):
         lv = msg.get("level", SAFE)
@@ -77,11 +114,8 @@ class Popup:
         self.level = lv
         v = VEHICLE_AR.get(msg.get("vehicle"), "عربية طوارئ")
         t, s, hnt = TEXT[lv]
-        self.title.configure(text=t)
-        self.sub.configure(text=s.format(v=v))
-        self.hint.configure(text=hnt)
         d = msg.get("dist")
-        self.dist.configure(text=f"≈ {d:.0f} m" if isinstance(d, (int, float)) else "")
+        self.texts = [t, s.format(v=v), hnt, f"على بعد حوالي {d:.0f} متر" if isinstance(d, (int, float)) else ""]
         self.paint(BG[lv], FG[lv])
         if time.monotonic() >= self.dismissed_until:
             self.root.deiconify()
