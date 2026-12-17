@@ -6,17 +6,38 @@
       "type": "debugpy",
       "request": "launch",
       "program": "${workspaceFolder}/rf/tools/laptop_car_unit.py",
-      "args": ["--debug"],
+      "args": [
+        "--debug"
+      ],
       "cwd": "${workspaceFolder}",
       "console": "integratedTerminal",
-      "env": { "PYTHONIOENCODING": "utf-8" }
+      "env": {
+        "PYTHONIOENCODING": "utf-8"
+      }
+    },
+    {
+      "name": "NAJDA: تجربة شكل الإنذار",
+      "type": "debugpy",
+      "request": "launch",
+      "program": "${workspaceFolder}/rf/tools/alert_popup.py",
+      "args": [
+        "--demo"
+      ],
+      "cwd": "${workspaceFolder}",
+      "console": "integratedTerminal"
     },
     {
       "name": "NAJDA: لوحة التحكم من غير نت",
       "type": "debugpy",
       "request": "launch",
       "module": "http.server",
-      "args": ["8765", "--bind", "127.0.0.1", "-d", "rf/web"],
+      "args": [
+        "8765",
+        "--bind",
+        "127.0.0.1",
+        "-d",
+        "rf/web"
+      ],
       "cwd": "${workspaceFolder}",
       "console": "integratedTerminal"
     },

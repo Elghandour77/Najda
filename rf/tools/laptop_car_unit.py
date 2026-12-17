@@ -55,6 +55,7 @@ async def main():
     ap.add_argument("--incar", action="store_true")
     ap.add_argument("--seconds", type=float, default=0, help="stop after this many seconds (0 = run until Ctrl+C)")
     ap.add_argument("--no-dashboard", action="store_true", help="do not serve or open the dashboard")
+    ap.add_argument("--no-popup", action="store_true", help="do not show the on-screen alert window")
     a = ap.parse_args()
     from bleak import BleakScanner
 
@@ -96,6 +97,8 @@ async def main():
                              f"{tr.filt:.1f}", f"{distance_m(tr.filt, tr.p1m):.1f}"])
 
     threading.Thread(target=sound_loop, daemon=True).start()
+    popup = None if a.no_popup else start_popup()
+    last_popup = None
     clients = set()
     if not a.no_dashboard:
         clients = await start_dashboard()
@@ -117,6 +120,18 @@ async def main():
             else:
                 line = f"{col}{en:8s}\033[0m no emergency vehicle heard ({packets} packets so far)"
             print("\r" + line + " " * 6, end="", flush=True)
+            if popup:
+                shown = level if live else SAFE
+                msg = {"level": shown}
+                if shown != SAFE:
+                    msg.update(vehicle="ambulance" if tr.type == 1 else "fire", id=tr.id,
+                               dist=round(distance_m(tr.filt, tr.p1m) / 5) * 5)
+                if msg != last_popup:
+                    last_popup = msg
+                    try:
+                        popup.stdin.write(json.dumps(msg) + "\n"); popup.stdin.flush()
+                    except (OSError, ValueError):
+                        popup = None
             if now - last_status > 1:
                 last_status = now
                 clean = re.sub("\x1b\\[[0-9;]*m", "", line)
@@ -127,11 +142,27 @@ async def main():
         pass
     finally:
         await scanner.stop()
+        if popup:
+            try:
+                popup.stdin.close()
+            except OSError:
+                pass
         if fh:
             fh.close()
             out.with_suffix(".json").write_text(json.dumps({"distance_m": a.distance, "incar": a.incar,
                                                             "receiver": "laptop", "packets": packets}))
             print(f"\nsaved {out} ({packets} packets)")
+
+
+def start_popup():
+    """The on-screen alert (alert_popup.py) in its own process, so the window never blocks Bluetooth."""
+    import subprocess
+    try:
+        return subprocess.Popen([sys.executable, str(Path(__file__).with_name("alert_popup.py"))],
+                                stdin=subprocess.PIPE, text=True, encoding="utf-8")
+    except OSError as e:
+        print(f"(no alert window: {e})")
+        return None
 
 
 async def _send(ws, msg, clients):
