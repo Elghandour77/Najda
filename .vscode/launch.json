@@ -1,0 +1,32 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "NAJDA: اللابتوب = جهاز العربية",
+      "type": "debugpy",
+      "request": "launch",
+      "program": "${workspaceFolder}/rf/tools/laptop_car_unit.py",
+      "args": ["--debug"],
+      "cwd": "${workspaceFolder}",
+      "console": "integratedTerminal",
+      "env": { "PYTHONIOENCODING": "utf-8" }
+    },
+    {
+      "name": "NAJDA: لوحة التحكم من غير نت",
+      "type": "debugpy",
+      "request": "launch",
+      "module": "http.server",
+      "args": ["8765", "--bind", "127.0.0.1", "-d", "rf/web"],
+      "cwd": "${workspaceFolder}",
+      "console": "integratedTerminal"
+    },
+    {
+      "name": "NAJDA: حساب المدى",
+      "type": "debugpy",
+      "request": "launch",
+      "program": "${workspaceFolder}/rf/tools/link_budget.py",
+      "cwd": "${workspaceFolder}",
+      "console": "integratedTerminal"
+    }
+  ]
+}
