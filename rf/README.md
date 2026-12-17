@@ -19,6 +19,7 @@ No phone, no internet and no server are needed.
 | Car-unit firmware | `firmware/najda_rf_car/` | Continuous passive scan; per vehicle a 2-state Kalman filter (RSSI level and dB/s trend), a 2 s feature window, the trained tree, and confirmation (2 decisions to raise, 6 to lower). Buzzer and LEDs. Logs CSV on serial. |
 | Core logic | `firmware/najda_rf_car/najda_rf.h` | Everything except radio calls, so it is unit-tested on a PC (`firmware/test/`) and compiled into the ML tools. |
 | Measurement tools | `tools/` | `rf_logger.py` records the car unit's serial output; `calibrate.py` fits the path-loss model and writes it into the firmware; `link_budget.py` computes the range physics allows. |
+| Phone in-car unit | `web/` | The same logic and tree in JavaScript (`najda_rf.js`, `model.js` written by `train.py`), so an Android phone in Chrome can be the car unit: https://elghandour77.github.io/Najda/rf/ . Needs `chrome://flags/#enable-experimental-web-platform-features`; has a no-Bluetooth demo. `test_parity.mjs` checks it against the C++. |
 | ML | `ml/` | `sim.py` simulates the radio channel; `train.py` trains the tree on features computed by the firmware's own code and exports it to `model.h`; `tradeoff.py` compares it with two non-learned baselines. |
 
 ## Design in numbers (`tools/link_budget.py`)

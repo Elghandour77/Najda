@@ -22,3 +22,4 @@ rf/ml/native/*.so
 rf/ml/native/model_*/
 rf/ml/native/sweep_*/
 rf/ml/native/rule_*/
+rf/web/parity_case.json
