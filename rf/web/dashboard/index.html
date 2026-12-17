@@ -1,0 +1,218 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#000000">
+<title>نجدة RF · لوحة التحكم</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link href="vendor/maplibre-gl.css" rel="stylesheet">
+<link href="style.css" rel="stylesheet">
+</head>
+<body>
+<header class="top">
+  <div class="brand"><b>نجدة</b><span>RF</span><small>تنبيه السواقين من غير نت</small></div>
+  <nav id="tabs">
+    <button data-tab="live" class="on">مباشر</button>
+    <button data-tab="range">المدى</button>
+    <button data-tab="calib">المعايرة</button>
+    <button data-tab="trials">التجارب</button>
+    <button data-tab="model">الموديل</button>
+    <button data-tab="product">المنتج</button>
+  </nav>
+  <div class="topright">
+    <span class="pill" id="srcPill"><i></i><em>مفيش مصدر</em></span>
+    <button class="icon" id="muteBtn" title="الصوت">الصوت: شغال</button>
+  </div>
+</header>
+
+<main>
+<!-- ============ LIVE ============ -->
+<section id="live" class="tab on">
+  <div class="sources">
+    <span class="lbl">مصدر الإشارة</span>
+    <button data-src="laptop">اللابتوب</button>
+    <button data-src="serial">ESP32 بالـ USB</button>
+    <button data-src="ble">بلوتوث الموبايل</button>
+    <button data-src="sim">محاكاة</button>
+    <button data-src="stop" class="ghost">إيقاف</button>
+    <span class="srcmsg" id="srcMsg"></span>
+  </div>
+
+  <div class="livegrid">
+    <div class="col">
+      <div class="card status" id="statusCard">
+        <div class="ring l0" id="ring"><div><div class="word" id="word">جاهز</div><div class="sub" id="who">اختار مصدر الإشارة</div></div></div>
+        <div class="kpis">
+          <div><span id="kRssi">–</span><label>RSSI dBm</label></div>
+          <div><span id="kDist">–</span><label>المسافة المقدّرة (م)</label></div>
+          <div><span id="kTrend">–</span><label>الإشارة dB/s</label></div>
+          <div><span id="kRate">–</span><label>رسالة/ثانية</label></div>
+        </div>
+      </div>
+      <div class="card">
+        <div class="cardhead"><h3>قوة الإشارة</h3><small>آخر 30 ثانية · النقط = كل رسالة · الخط = Kalman</small></div>
+        <canvas id="cRssi" class="chart tall"></canvas>
+        <canvas id="cBand" class="chart band"></canvas>
+      </div>
+      <div class="card">
+        <div class="cardhead"><h3>اتجاه الإشارة</h3><small>موجب = بيقرّب · سالب = بيبعد</small></div>
+        <canvas id="cTrend" class="chart"></canvas>
+      </div>
+    </div>
+    <div class="col">
+      <div class="card mapcard">
+        <div class="cardhead"><h3>الخريطة</h3><small id="mapNote">الدائرة = المسافة المقدّرة من قوة الإشارة (الاتجاه مش معروف)</small></div>
+        <div id="mapLive" class="map"></div>
+      </div>
+      <div class="card">
+        <div class="cardhead"><h3>العربيات المسموعة</h3></div>
+        <table class="tbl" id="vehTbl"><thead><tr><th>العربية</th><th>الحالة</th><th>RSSI</th><th>مسافة</th><th>رسايل</th></tr></thead><tbody></tbody></table>
+      </div>
+      <div class="card">
+        <div class="cardhead"><h3>تسجيل</h3><small>بيتحفظ في المتصفح ويظهر في المعايرة والتجارب</small></div>
+        <div class="rec">
+          <div class="recrow">
+            <label>قياس ثابت على مسافة <input type="number" id="recDist" value="5" min="0.5" step="0.5"> م</label>
+            <label><input type="checkbox" id="recIncar"> جوه عربية</label>
+            <label><input type="number" id="recSec" value="20" min="5" max="120"> ث</label>
+            <button id="recStatic" class="primary">سجّل</button>
+          </div>
+          <div class="recrow">
+            <label>تعدية بسرعة <input type="number" id="trialSpeed" value="1.4" step="0.1"> م/ث</label>
+            <button id="trialStart" class="primary">ابدأ تعدية</button>
+            <button id="trialMark" class="danger" disabled>عدّى دلوقتي</button>
+            <button id="trialStop" disabled>خلّص</button>
+          </div>
+          <div class="progress"><i id="recBar"></i></div>
+          <div class="srcmsg" id="recMsg"></div>
+        </div>
+      </div>
+      <div class="card">
+        <div class="cardhead"><h3>الأحداث</h3></div>
+        <ul class="log" id="log"></ul>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ============ RANGE ============ -->
+<section id="range" class="tab">
+  <div class="livegrid">
+    <div class="col">
+      <div class="card">
+        <div class="cardhead"><h3>حاسبة المدى</h3><small>link budget على 2.44 GHz · نفس معادلات rf/tools/link_budget.py</small></div>
+        <div class="sliders" id="sliders"></div>
+        <div class="phy">
+          <label><input type="radio" name="phy" value="1M" checked> BLE عادي (1M) · حساسية −97 dBm</label>
+          <label><input type="radio" name="phy" value="coded"> Long Range (Coded S8) · حوالي −105 dBm · ESP32-C3/S3</label>
+        </div>
+      </div>
+      <div class="card">
+        <div class="cardhead"><h3>القدرة المستقبَلة مع المسافة</h3></div>
+        <canvas id="cRange" class="chart tall"></canvas>
+      </div>
+    </div>
+    <div class="col">
+      <div class="card big3">
+        <div><span id="rRange">–</span><label>أقصى مدى (م)</label></div>
+        <div><span id="rWarn">–</span><label>تحذير قبل 25 م (ثانية)</label></div>
+        <div><span id="rP1">–</span><label>RSSI عند 1 م جوه العربية (dBm)</label></div>
+      </div>
+      <div class="card mapcard">
+        <div class="cardhead"><h3>التغطية على الدائري · الوراق</h3><small>أحمر 25 م · أصفر = المدى</small></div>
+        <div id="mapRange" class="map"></div>
+      </div>
+      <div class="card"><div class="note" id="rangeNote"></div></div>
+    </div>
+  </div>
+</section>
+
+<!-- ============ CALIBRATION ============ -->
+<section id="calib" class="tab">
+  <div class="livegrid">
+    <div class="col">
+      <div class="card">
+        <div class="cardhead"><h3>القياسات</h3><small>سجّلها من «مباشر» أو اسحب ملفات rf/data هنا</small></div>
+        <div class="drop" id="dropCalib">اسحب ملفات CSV هنا أو <label class="link">اختار<input type="file" id="fileCalib" multiple accept=".csv,.txt" hidden></label></div>
+        <table class="tbl" id="calTbl"><thead><tr><th>المسافة</th><th>المكان</th><th>رسايل</th><th>متوسط RSSI</th><th>المصدر</th><th></th></tr></thead><tbody></tbody></table>
+      </div>
+      <div class="card">
+        <div class="cardhead"><h3>RSSI مع المسافة</h3><small>محور المسافة لوغاريتمي</small></div>
+        <canvas id="cCalib" class="chart tall"></canvas>
+      </div>
+    </div>
+    <div class="col">
+      <div class="card big3">
+        <div><span id="cP1">–</span><label>P1m عند 1 م (dBm)</label></div>
+        <div><span id="cN">–</span><label>n (معامل الفقد)</label></div>
+        <div><span id="cBody">–</span><label>خسارة جسم العربية (dB)</label></div>
+      </div>
+      <div class="card">
+        <div class="cardhead"><h3>حطّ الأرقام دي في الأجهزة</h3></div>
+        <div class="codeblk" id="calOut">سجّل قياسات على 3 مسافات مختلفة على الأقل.</div>
+        <div class="row2"><button id="calApply" class="primary" disabled>استخدم المعايرة في اللوحة</button><button id="calCopy">انسخ</button><button id="calClear" class="ghost">امسح القياسات</button></div>
+      </div>
+      <div class="card"><div class="note">البروتوكول: الجهازين على ارتفاع متر، ومفيش حاجة بينهم. 20 ثانية لكل مسافة: 1، 2، 5، 10، 20، 30، 50، 80 م. وبعدين 5، 10، 20، 30 م وجهاز العربية جوه عربية مقفولة، عشان نحسب خسارة جسم العربية.</div></div>
+    </div>
+  </div>
+</section>
+
+<!-- ============ TRIALS ============ -->
+<section id="trials" class="tab">
+  <div class="card big4">
+    <div><span id="tN">0</span><label>تجارب</label></div>
+    <div><span id="tLead">–</span><label>متوسط التحذير قبل العدّية (ث)</label></div>
+    <div><span id="tOk">–</span><label>تجارب فيها تحذير ≥ 4 ث</label></div>
+    <div><span id="tRel">–</span><label>البيب بيقف بعد العدّية (ث)</label></div>
+  </div>
+  <div class="card">
+    <div class="drop" id="dropTrial">اسحب ملفات passby_*.csv (ومعاها ‎.json) أو سجّل تعدية من «مباشر» · <label class="link">اختار<input type="file" id="fileTrial" multiple accept=".csv,.json,.txt" hidden></label></div>
+  </div>
+  <div id="trialList"></div>
+</section>
+
+<!-- ============ MODEL ============ -->
+<section id="model" class="tab">
+  <div class="livegrid">
+    <div class="col">
+      <div class="card">
+        <div class="cardhead"><h3>شجرة القرار اللي على الـ ESP32</h3><small>نفس الشجرة في model.h و model.js · بتقرر 4 مرات في الثانية</small></div>
+        <div id="treeBox" class="tree"></div>
+      </div>
+      <div class="card">
+        <div class="cardhead"><h3>المقارنة في المحاكاة</h3><small id="simNote"></small></div>
+        <table class="tbl" id="simTbl"></table>
+      </div>
+    </div>
+    <div class="col">
+      <div class="card">
+        <div class="cardhead"><h3>منحنى المفاضلة</h3><small>أعلى = بينبّه أكتر · يمين = إزعاج أكتر</small></div>
+        <canvas id="cTrade" class="chart tall"></canvas>
+        <div class="legend" id="tradeLegend"></div>
+      </div>
+      <div class="card"><div class="note">الأرقام دي من المحاكاة: نموذج قناة فيه path loss وshadowing وfading وخسارة جسم العربية، والـ features اتحسبت بكود الـ firmware نفسه. بعد القياس، شغّل <code>python rf/ml/train.py --calib rf/data/calib.json</code> عشان الموديل يتعلّم على أرقام الهاردوير بتاعكم.</div></div>
+    </div>
+  </div>
+</section>
+
+<!-- ============ PRODUCT ============ -->
+<section id="product" class="tab">
+  <div class="card">
+    <div class="cardhead"><h3>سلّم الإثبات</h3><small>كل مرحلة ليها رقم بيقول عدّت ولا لأ · بيتحدّث من بيانات اللوحة</small></div>
+    <div class="ladder" id="ladder"></div>
+  </div>
+  <div class="cardhead pad"><h3>طبقات المنتج</h3><small>كل طبقة بتوصل لناس مختلفين، ومفيش طبقة لوحدها بتغطي الكل</small></div>
+  <div class="layers" id="layers"></div>
+  <div class="livegrid">
+    <div class="col"><div class="card"><div class="cardhead"><h3>جهاز العربية: التكلفة</h3><small>أسعار تقريبية للقطعة</small></div><table class="tbl" id="bom"></table></div></div>
+    <div class="col"><div class="card"><div class="cardhead"><h3>نقط الضعف وحلولها</h3></div><table class="tbl" id="risks"></table></div></div>
+  </div>
+</section>
+</main>
+
+<script src="vendor/maplibre-gl.js"></script>
+<script type="module" src="app.js"></script>
+</body>
+</html>

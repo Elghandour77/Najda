@@ -12,6 +12,22 @@ int main() {
   uint8_t bad[] = {'N', 'J', 'X', 2, 1, 7, 42, 59};
   assert(!parse(bad, 8, p) && !parse(ok, 7, p));
 
+  // phone beacons by name
+  assert(parse_name("NJD-A1", 6, p, -59) && p.type == AMBULANCE && p.id == 1 && p.p1m == -59);
+  assert(parse_name("NJD-F12-55", 10, p, -59) && p.type == FIRE_TRUCK && p.id == 12 && p.p1m == -55);
+  assert(!parse_name("NJD-X1", 6, p, -59) && !parse_name("NJD-A", 5, p, -59) && !parse_name("NJD-A1-", 7, p, -59));
+  assert(!parse_name("iPhone", 6, p, -59) && !parse_name("NJD-A0", 6, p, -59) && !parse_name("NJD-A999", 8, p, -59));
+
+  // raw advertising data: flags + service UUID + manufacturer payload, as a long-range scan delivers it
+  uint8_t ad[] = {2, 0x01, 0x06,
+                  17, 0x07, 0x41, 0x3c, 0x9b, 0x7a, 0x5e, 0x2d, 0x1e, 0x9c, 0x0a, 0x4b, 0x01, 0x00, 0x61, 0x64, 0x6a, 0x6e,
+                  11, 0xFF, 0xFF, 0xFF, 'N', 'J', 'D', 2, 2, 9, 3, 61};
+  assert(parse_ad(ad, sizeof ad, p, -59) && p.type == FIRE_TRUCK && p.id == 9 && p.p1m == -61);
+  uint8_t adname[] = {7, 0x09, 'N', 'J', 'D', '-', 'A', '4'};
+  assert(parse_ad(adname, sizeof adname, p, -59) && p.id == 4 && p.p1m == -59);
+  uint8_t junk[] = {3, 0xFF, 0x4C, 0x00, 0, 5};
+  assert(!parse_ad(junk, sizeof junk, p, -59));
+
   // log-distance model: at P1m the distance is 1 m; 10 n dB more loss = 10x farther
   assert(fabsf(distance_m(-59, -59) - 1.0f) < 1e-4f);
   assert(fabsf(distance_m(-59 - 10 * PATH_LOSS_N, -59) - 10.0f) < 1e-3f);

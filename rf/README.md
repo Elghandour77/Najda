@@ -15,10 +15,12 @@ No phone, no internet and no server are needed.
 
 | Part | Where | What it does |
 |---|---|---|
-| Beacon firmware | `firmware/najda_rf_beacon/` | Non-connectable BLE advert every 20–40 ms on channels 37/38/39; payload carries vehicle type, id, sequence number and the beacon's own calibrated RSSI at 1 m. TX power selectable from serial (−12 to +9 dBm). |
-| Car-unit firmware | `firmware/najda_rf_car/` | Continuous passive scan; per vehicle a 2-state Kalman filter (RSSI level and dB/s trend), a 2 s feature window, the trained tree, and confirmation (2 decisions to raise, 6 to lower). Buzzer and LEDs. Logs CSV on serial. |
+| Beacon firmware | `firmware/najda_rf_beacon/` | Non-connectable BLE advert every 20–40 ms on channels 37/38/39; payload carries vehicle type, id, sequence number and the beacon's own calibrated RSSI at 1 m, plus the NAJDA service UUID `6e6a6461-0001-4b0a-9c1e-2d5e7a9b3c41` so iPhones can find it in the background. TX power selectable from serial (−12 to +9 dBm). `LONG_RANGE 1` switches to BLE 5 Coded PHY on ESP32-C3/S3/C6. |
+| Car-unit firmware | `firmware/najda_rf_car/` (also accepts phone beacons named `NJD-A1`; `LONG_RANGE 1` = extended scan on 1M and Coded PHY) | Continuous passive scan; per vehicle a 2-state Kalman filter (RSSI level and dB/s trend), a 2 s feature window, the trained tree, and confirmation (2 decisions to raise, 6 to lower). Buzzer and LEDs. Logs CSV on serial. |
 | Core logic | `firmware/najda_rf_car/najda_rf.h` | Everything except radio calls, so it is unit-tested on a PC (`firmware/test/`) and compiled into the ML tools. |
 | Measurement tools | `tools/` | `rf_logger.py` records the car unit's serial output; `calibrate.py` fits the path-loss model and writes it into the firmware; `link_budget.py` computes the range physics allows. |
+| Dashboard | `web/dashboard/` | Arabic control room for testing and demos: live view (ESP32 over USB, laptop Bluetooth, Android Bluetooth or simulation) with satellite map, range calculator, in-browser calibration, pass-by trial analysis, the model, and the product roadmap. Online at https://elghandour77.github.io/Najda/rf/dashboard/ ; served locally by `laptop_car_unit.bat`. |
+| Laptop car unit | `tools/laptop_car_unit.py` | A Windows/Linux/macOS laptop as the in-car unit (Bluetooth via `bleak`), same logic, beeps, and feeds the dashboard. |
 | Phone in-car unit | `web/` | The same logic and tree in JavaScript (`najda_rf.js`, `model.js` written by `train.py`), so an Android phone in Chrome can be the car unit: https://elghandour77.github.io/Najda/rf/ . Needs `chrome://flags/#enable-experimental-web-platform-features`; has a no-Bluetooth demo. `test_parity.mjs` checks it against the C++. |
 | ML | `ml/` | `sim.py` simulates the radio channel; `train.py` trains the tree on features computed by the firmware's own code and exports it to `model.h`; `tradeoff.py` compares it with two non-learned baselines. |
 
@@ -73,6 +75,7 @@ With the boards (step by step in `docs/TEAM_GUIDE_AR.md`):
 
 ## Limits
 
+- The `LONG_RANGE` build uses the BLE 5 API of the Bluedroid stack (`BLEMultiAdvertising`, extended scan) and is untested on hardware.
 - Not yet compiled against the real ESP32 core here (its download servers were unreachable); the sketches compile
   against stubs with the same API and the core logic passes unit tests. First flash will tell.
 - Results above are simulated. The channel model's parameters are typical values, not measurements, until step 3.

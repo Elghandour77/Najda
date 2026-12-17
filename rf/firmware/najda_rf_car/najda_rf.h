@@ -28,6 +28,46 @@ inline bool parse(const uint8_t* b, int n, Packet& p) {
   return p.type == AMBULANCE || p.type == FIRE_TRUCK;
 }
 
+// iPhones cannot send manufacturer data, so a phone beacon names itself instead:
+// "NJD-A1" (ambulance 1) or "NJD-F12-55" (fire truck 12, RSSI at 1 m = -55 dBm). No p1m in the name -> default_p1m.
+inline bool parse_name(const char* s, int n, Packet& p, int8_t default_p1m) {
+  if (n < 6 || s[0] != 'N' || s[1] != 'J' || s[2] != 'D' || s[3] != '-') return false;
+  if (s[4] != 'A' && s[4] != 'F') return false;
+  int i = 5, id = 0, pw = 0;
+  if (i >= n || s[i] < '0' || s[i] > '9') return false;
+  while (i < n && s[i] >= '0' && s[i] <= '9') { id = id * 10 + (s[i] - '0'); i++; if (id > 250) return false; }
+  if (i < n) {
+    if (s[i] != '-' || i + 1 >= n) return false;
+    for (i++; i < n; i++) { if (s[i] < '0' || s[i] > '9') return false; pw = pw * 10 + (s[i] - '0'); if (pw > 127) return false; }
+  }
+  if (id == 0) return false;
+  p.type = s[4] == 'A' ? AMBULANCE : FIRE_TRUCK; p.id = (uint8_t)id; p.seq = 0;
+  p.p1m = pw ? (int8_t)(-pw) : default_p1m;
+  return true;
+}
+
+// NAJDA service UUID 6e6a6461-0001-4b0a-9c1e-2d5e7a9b3c41, in advertising (little-endian) byte order.
+// iPhones can only scan in the background for a known service UUID, so the beacon advertises it.
+static const uint8_t SERVICE_UUID_LE[16] = {0x41, 0x3c, 0x9b, 0x7a, 0x5e, 0x2d, 0x1e, 0x9c,
+                                            0x0a, 0x4b, 0x01, 0x00, 0x61, 0x64, 0x6a, 0x6e};
+
+// Walks raw advertising data (length, type, value...) as received by a long-range (extended) scan.
+// Accepts the manufacturer-data payload (company 0xFFFF) or an NJD- name.
+inline bool parse_ad(const uint8_t* ad, int len, Packet& p, int8_t default_p1m) {
+  bool named = false; Packet byName;
+  for (int i = 0; i + 1 < len;) {
+    int l = ad[i];
+    if (l == 0 || i + 1 + l > len) break;
+    uint8_t type = ad[i + 1];
+    const uint8_t* v = ad + i + 2; int vl = l - 1;
+    if (type == 0xFF && vl >= 2 + PAYLOAD_LEN && v[0] == 0xFF && v[1] == 0xFF && parse(v + 2, vl - 2, p)) return true;
+    if ((type == 0x09 || type == 0x08) && parse_name((const char*)v, vl, byName, default_p1m)) named = true;
+    i += 1 + l;
+  }
+  if (named) p = byName;
+  return named;
+}
+
 // ---- Kalman filter on RSSI with two states: level r (dBm) and trend r' (dB/s) ----
 // Constant-velocity model with white-noise acceleration KF_Q; each packet measures r with variance KF_R.
 // The trend tells an approaching vehicle (rising signal) from one driving away, with far less noise than raw slopes.

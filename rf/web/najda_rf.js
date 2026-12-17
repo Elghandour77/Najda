@@ -14,6 +14,13 @@ export function parse(bytes) {
   return { type, id: bytes[5], seq: bytes[6], p1m: -bytes[7] };
 }
 
+// a phone beacon names itself: "NJD-A1" (ambulance 1) or "NJD-F12-55" (fire truck 12, -55 dBm at 1 m)
+export function parseName(name) {
+  const m = /^NJD-([AF])(\d{1,3})(?:-(\d{2,3}))?$/.exec(name || "");
+  if (!m || +m[2] < 1 || +m[2] > 250) return null;
+  return { type: m[1] === "A" ? 1 : 2, id: +m[2], seq: 0, p1m: m[3] ? -m[3] : CFG.P1M_DBM };
+}
+
 export function distanceM(rssi, p1m, n = CFG.PATH_LOSS_N) {
   return Math.pow(10, (p1m - rssi) / (10 * n));
 }

@@ -38,6 +38,8 @@ for thr in (-95, -92, -89, -86, -83, -80, -77, -74):
     r = train.score(runs, old)
     out["old"].append({"threshold_dbm": thr, **{k: r[k] for k in ("needless_alarm_pct", "warned_before_25m_pct", "median_warning_lead_s")}})
 (HERE / "tradeoff.json").write_text(json.dumps(out, indent=1))
+(HERE.parent / "web" / "data").mkdir(exist_ok=True)
+(HERE.parent / "web" / "data" / "tradeoff.json").write_text(json.dumps(out))
 for p in (HERE / "native").glob("track_sweep_*.so"): p.unlink()
 for p in (HERE / "native").glob("track_rule_*.so"): p.unlink()
 
