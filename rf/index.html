@@ -36,7 +36,7 @@
 </style>
 </head>
 <body>
-<header><b><span>نجدة</span> · جهاز العربية</b><small>NAJDA-RF</small></header>
+<header><b><span>نجدة</span> · جهاز العربية</b><small><a href="dashboard/" style="color:#64d2ff;text-decoration:none">لوحة التحكم ←</a></small></header>
 
 <div class="ring l0" id="ring"><div><div class="big" id="word">جاهز</div><div class="sub" id="hint">اضغط «ابدأ» تحت</div></div></div>
 <div class="mode" id="mode"></div>
@@ -75,7 +75,7 @@
 </details>
 
 <script type="module">
-import { Tracker, parse, distanceM, SAFE, CAUTION, DANGER } from "./najda_rf.js";
+import { Tracker, parse, parseName, distanceM, SAFE, CAUTION, DANGER } from "./najda_rf.js";
 import { CFG } from "./model.js";
 
 const $ = id => document.getElementById(id);
@@ -135,11 +135,14 @@ $("listen").onclick = async () => {
     return;
   }
   try {
-    scanObj = await navigator.bluetooth.requestLEScan({ filters: [{ manufacturerData: [{ companyIdentifier: 0xFFFF }] }],
+    scanObj = await navigator.bluetooth.requestLEScan({ filters: [{ manufacturerData: [{ companyIdentifier: 0xFFFF }] }, { namePrefix: "NJD-" }],
                                                         keepRepeatedDevices: true });
     navigator.bluetooth.addEventListener("advertisementreceived", e => {
+      if (e.rssi == null) return;
       const dv = e.manufacturerData && e.manufacturerData.get(0xFFFF);
-      if (dv && e.rssi != null) packet(new Uint8Array(dv.buffer, dv.byteOffset, dv.byteLength), e.rssi);
+      if (dv) return packet(new Uint8Array(dv.buffer, dv.byteOffset, dv.byteLength), e.rssi);
+      const p = parseName(e.name);                       // iPhone beacon: NJD-A1
+      if (p) tracker.get(p.type, p.id, p.p1m).add(clock(), e.rssi);
     });
     tracker = new Tracker(); running = true;
     $("mode").textContent = "بيسمع البلوتوث… قرّب الإسعاف";
