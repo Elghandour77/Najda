@@ -10,6 +10,7 @@ const AGENTS = {
   operator:   ['المشغّل', 'var(--blue)', 'person'],
   system:     ['النظام', 'var(--gray)', 'bell'],
   hardware:   ['رسائل SMS', 'var(--teal)', 'antenna'],
+  rf:         ['البلوتوث في العربية', 'var(--indigo)', 'antenna'],
 }
 const KIND = {
   yield_right:  ['افسح', 'var(--green)', 'arrowR'],

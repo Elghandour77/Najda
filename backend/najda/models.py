@@ -60,8 +60,9 @@ class AlertKind(str, Enum):
 #   operator   - the human in the operations room
 #   system     - the platform itself (network state, resets, errors)
 #   hardware   - the ESP32 SMS alerter (firmware/najda_sms_alert), reporting what it sent
+#   rf         - the Bluetooth in-car unit (rf/tools/laptop_car_unit.py), reporting its warnings
 AgentName = Literal["detector", "commander", "tool", "corridor", "evacuation", "operator", "system",
-                    "hardware"]
+                    "hardware", "rf"]
 
 
 # --------------------------------------------------------------------------- #

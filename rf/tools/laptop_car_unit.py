@@ -99,6 +99,9 @@ async def main():
     threading.Thread(target=sound_loop, daemon=True).start()
     popup = None if a.no_popup else start_popup()
     last_popup = None
+    report = najda_reporter(); last_level = SAFE
+    if report:
+        print("linked to the NAJDA dashboard (warnings show in «عقل نجدة»)")
     clients = set()
     if not a.no_dashboard:
         clients = await start_dashboard()
@@ -120,6 +123,14 @@ async def main():
             else:
                 line = f"{col}{en:8s}\033[0m no emergency vehicle heard ({packets} packets so far)"
             print("\r" + line + " " * 6, end="", flush=True)
+            shown_level = level if live else SAFE
+            if report and shown_level != last_level:
+                last_level = shown_level
+                ev = {"level": shown_level}
+                if shown_level != SAFE:
+                    ev.update(vehicle="ambulance" if tr.type == 1 else "fire", id=tr.id,
+                              dist=round(distance_m(tr.filt, tr.p1m) / 5) * 5)
+                report(ev)
             if popup:
                 shown = level if live else SAFE
                 msg = {"level": shown}
@@ -152,6 +163,34 @@ async def main():
             out.with_suffix(".json").write_text(json.dumps({"distance_m": a.distance, "incar": a.incar,
                                                             "receiver": "laptop", "packets": packets}))
             print(f"\nsaved {out} ({packets} packets)")
+
+
+def najda_reporter():
+    """Tell the main NAJDA backend (run.bat, :8000) when the in-car warning changes, so it shows in «عقل نجدة».
+    Uses NAJDA_HW_TOKEN from the project's .env; without it, or without the backend, it stays silent."""
+    import urllib.request
+    token = os.getenv("NAJDA_HW_TOKEN", "")
+    env = Path(__file__).resolve().parents[2] / ".env"
+    if not token and env.exists():
+        for line in env.read_text(encoding="utf-8", errors="ignore").splitlines():
+            if line.strip().startswith("NAJDA_HW_TOKEN="):
+                token = line.split("=", 1)[1].strip().strip('"')
+    url = os.getenv("NAJDA_BACKEND", "http://127.0.0.1:8000") + "/api/hardware/rf_alert"
+    if len(token) < 16:
+        return None
+
+    def send(msg):
+        body = {"level": {0: "safe", 1: "caution", 2: "danger"}.get(msg["level"], msg["level"]), "vehicle": msg.get("vehicle", "ambulance"), "id": int(msg.get("id", 0)) & 255,
+                "dist": max(0, min(2000, int(msg.get("dist", 0))))}
+        def go():
+            try:
+                req = urllib.request.Request(url, data=json.dumps(body).encode(), method="POST",
+                                             headers={"Content-Type": "application/json", "X-Najda-Token": token})
+                urllib.request.urlopen(req, timeout=2).close()
+            except Exception:
+                pass
+        threading.Thread(target=go, daemon=True).start()
+    return send
 
 
 def start_popup():

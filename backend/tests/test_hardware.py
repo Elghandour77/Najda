@@ -60,3 +60,38 @@ def test_rejects_bad_reports(c):
     assert post({"sent": -1, "total": 2, "manual": True}) == 422
     assert post({"sent": 1, "total": 10**6, "manual": True}) == 422
     assert post({"sent": 2, "total": 2, "manual": True}) == 200
+
+
+def test_rf_alert_lines(c):
+    post = lambda body, h=H: c.post("/api/hardware/rf_alert", headers=h, json=body).status_code
+    assert post({"level": "danger", "id": 1, "dist": 15}, {"X-Najda-Token": "nope"}) == 401
+    assert post({"level": "boom"}) == 422
+    assert post({"level": "danger", "id": 1, "dist": 99999}) == 422
+    assert post({"level": "caution", "vehicle": "ambulance", "id": 1, "dist": 40}) == 200
+    assert post({"level": "danger", "vehicle": "ambulance", "id": 1, "dist": 10}) == 200
+    t = [x for x in c.get("/api/state").json()["thoughts"] if x["agent"] == "rf"]
+    assert len(t) == 2 and "10 متر" in t[-1]["text_ar"]
+
+
+def test_car_unit_reporter_posts(monkeypatch):
+    """laptop_car_unit.najda_reporter sends the int level as a word, with the token header."""
+    import importlib.util, json, sys, types, threading
+    from pathlib import Path
+    root = Path(__file__).resolve().parents[2] / "rf" / "tools"
+    sys.path.insert(0, str(root))
+    spec = importlib.util.spec_from_file_location("lcu", root / "laptop_car_unit.py")
+    lcu = importlib.util.module_from_spec(spec); spec.loader.exec_module(lcu)
+    sent = []
+    class FakeResp:
+        def close(self): pass
+    def fake_urlopen(req, timeout=0):
+        sent.append((req.full_url, req.headers.get("X-najda-token"), json.loads(req.data)))
+        return FakeResp()
+    import urllib.request
+    monkeypatch.setattr(urllib.request, "urlopen", fake_urlopen)
+    monkeypatch.setenv("NAJDA_HW_TOKEN", TOKEN)
+    monkeypatch.setattr(threading, "Thread", lambda target, daemon: types.SimpleNamespace(start=target))
+    send = lcu.najda_reporter()
+    send({"level": 2, "vehicle": "ambulance", "id": 1, "dist": 15})
+    assert sent == [("http://127.0.0.1:8000/api/hardware/rf_alert", TOKEN,
+                     {"level": "danger", "vehicle": "ambulance", "id": 1, "dist": 15})]

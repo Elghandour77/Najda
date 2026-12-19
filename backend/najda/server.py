@@ -364,6 +364,29 @@ async def hardware_sms_alert_sent(ev: HardwareSmsEvent, x_najda_token: str | Non
                            kind="event", data={"sent": ev.sent, "total": ev.total, "manual": ev.manual})
     return {"ok": True}
 
+
+class HardwareRfEvent(BaseModel):
+    level: str = Field(pattern="^(safe|caution|danger)$")
+    vehicle: str = Field(default="ambulance", pattern="^(ambulance|fire)$")
+    id: int = Field(default=0, ge=0, le=255)
+    dist: int = Field(default=0, ge=0, le=2000)
+
+
+@app.post("/api/hardware/rf_alert")
+async def hardware_rf_alert(ev: HardwareRfEvent, x_najda_token: str | None = Header(default=None)):
+    """The Bluetooth car unit (rf/tools/laptop_car_unit.py) reports when its in-car warning changes."""
+    _hw_auth(x_najda_token)
+    v = ("إسعاف" if ev.vehicle == "ambulance" else "مطافي") + f" {ev.id}"
+    if ev.level == "danger":
+        text, lvl = f"عربية في الطريق سمعت إشارة {v} بالبلوتوث على بعد حوالي {ev.dist} متر: «وسّع يمين حالاً».", "warn"
+    elif ev.level == "caution":
+        text, lvl = f"عربية في الطريق التقطت إشارة {v} بالبلوتوث (حوالي {ev.dist} متر): «انتبه، إسعاف جاي وراك».", "info"
+    else:
+        text, lvl = f"{v} عدّت، والإنذار اللي في العربية اتشال.", "info"
+    await world.orch.think(agent="rf", text_ar=text, level=lvl, kind="event",
+                           data={"level": ev.level, "vehicle": ev.vehicle, "id": ev.id, "dist": ev.dist})
+    return {"ok": True}
+
 # ------------------------------------------------------------------ WebSocket
 @app.websocket("/ws")
 async def ws(websocket: WebSocket, role: str = "dashboard", vehicle_id: str | None = None):
