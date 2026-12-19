@@ -301,6 +301,69 @@ async def reset():
     return {"ok": True}
 
 
+
+# ------------------------------------------------------------------ hardware (ESP32 SMS alerter)
+# firmware/najda_sms_alert polls GET /api/hardware/alert and texts a list of opted-in numbers
+# through an SMS gateway app on a phone, then reports back with POST /api/hardware/sms_alert_sent.
+# Both need the header X-Najda-Token = NAJDA_HW_TOKEN from .env; without that token set they are off.
+# The board only gets an incident id after a human approved the dispatch (or NAJDA_AUTO_APPROVE),
+# never for a raw detection or a false alarm, and only once per incident, even if the board restarts.
+import hmac  # noqa: E402
+import os  # noqa: E402
+import re  # noqa: E402
+
+from fastapi import Header, HTTPException  # noqa: E402
+from fastapi.responses import PlainTextResponse  # noqa: E402
+from pydantic import Field  # noqa: E402
+
+from .models import IncidentStatus  # noqa: E402
+
+_HW_SMS_DONE: set[str] = set()          # incidents the board already texted (survives a board restart)
+_INCIDENT_ID = re.compile(r"^INC-[A-Z0-9]{1,12}$")
+
+
+def _hw_auth(token: str | None) -> None:
+    want = os.getenv("NAJDA_HW_TOKEN", "")
+    if len(want) < 16:
+        raise HTTPException(503, "hardware endpoints are off: set NAJDA_HW_TOKEN (16+ characters) in .env")
+    if not token or not hmac.compare_digest(token.encode(), want.encode()):
+        raise HTTPException(401, "bad hardware token")
+
+
+@app.get("/api/hardware/alert", response_class=PlainTextResponse)
+def hardware_alert(x_najda_token: str | None = Header(default=None)):
+    """Plain text for the board: the incident id to text about, or an empty body for nothing to do."""
+    _hw_auth(x_najda_token)
+    inc = world.orch.incident
+    if not inc or inc.status not in (IncidentStatus.dispatched, IncidentStatus.on_scene):
+        return ""
+    return "" if inc.incident_id in _HW_SMS_DONE else inc.incident_id
+
+
+class HardwareSmsEvent(BaseModel):
+    incident_id: str = Field(default="", max_length=20)
+    sent: int = Field(default=0, ge=0, le=100)
+    total: int = Field(default=0, ge=0, le=100)
+    manual: bool = False                  # the BOOT-button test on the board
+
+
+@app.post("/api/hardware/sms_alert_sent")
+async def hardware_sms_alert_sent(ev: HardwareSmsEvent, x_najda_token: str | None = Header(default=None)):
+    _hw_auth(x_najda_token)
+    if ev.sent > ev.total:
+        raise HTTPException(422, "sent > total")
+    if ev.manual:
+        text = f"تجربة يدوية من البوردة: اتبعتت رسالة SMS لـ {ev.sent} من {ev.total} رقم."
+    else:
+        inc = world.orch.incident
+        if not _INCIDENT_ID.match(ev.incident_id) or not inc or inc.incident_id != ev.incident_id:
+            raise HTTPException(409, "not the current incident")
+        _HW_SMS_DONE.add(ev.incident_id)
+        text = f"اتبعت تنبيه SMS للناس اللي في المنطقة: وصل لـ {ev.sent} من {ev.total} رقم."
+    await world.orch.think(agent="hardware", text_ar=text, level="action" if ev.sent else "warn",
+                           kind="event", data={"sent": ev.sent, "total": ev.total, "manual": ev.manual})
+    return {"ok": True}
+
 # ------------------------------------------------------------------ WebSocket
 @app.websocket("/ws")
 async def ws(websocket: WebSocket, role: str = "dashboard", vehicle_id: str | None = None):

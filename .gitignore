@@ -23,3 +23,8 @@ rf/ml/native/model_*/
 rf/ml/native/sweep_*/
 rf/ml/native/rule_*/
 rf/web/parity_case.json
+
+# ESP32 Wi-Fi password, SMS-gateway token, phone numbers
+firmware/**/secrets.h
+secrets.h
+!firmware/najda_sms_alert/test/secrets.h

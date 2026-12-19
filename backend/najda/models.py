@@ -59,7 +59,9 @@ class AlertKind(str, Enum):
 #   corridor / evacuation - the two real-time controllers (deterministic, every second, no LLM)
 #   operator   - the human in the operations room
 #   system     - the platform itself (network state, resets, errors)
-AgentName = Literal["detector", "commander", "tool", "corridor", "evacuation", "operator", "system"]
+#   hardware   - the ESP32 SMS alerter (firmware/najda_sms_alert), reporting what it sent
+AgentName = Literal["detector", "commander", "tool", "corridor", "evacuation", "operator", "system",
+                    "hardware"]
 
 
 # --------------------------------------------------------------------------- #

@@ -9,6 +9,7 @@ const AGENTS = {
   evacuation: ['الإخلاء', 'var(--yellow)', 'exit'],
   operator:   ['المشغّل', 'var(--blue)', 'person'],
   system:     ['النظام', 'var(--gray)', 'bell'],
+  hardware:   ['رسائل SMS', 'var(--teal)', 'antenna'],
 }
 const KIND = {
   yield_right:  ['افسح', 'var(--green)', 'arrowR'],
