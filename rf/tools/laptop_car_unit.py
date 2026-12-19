@@ -102,7 +102,7 @@ async def main():
     threading.Thread(target=sound_loop, daemon=True).start()
     popup = None if a.no_popup else start_popup()
     last_popup = None
-    report = najda_reporter(); last_level = SAFE
+    report = najda_reporter(); last_level = SAFE; last_vehicle = {"vehicle": "ambulance", "id": 1}
     if report:
         print("linked to the NAJDA dashboard (warnings show in «عقل نجدة»)")
     clients = set()
@@ -141,10 +141,12 @@ async def main():
             shown_level = level if live else SAFE
             if report and shown_level != last_level:
                 last_level = shown_level
-                ev = {"level": shown_level}
                 if shown_level != SAFE:
-                    ev.update(vehicle="ambulance" if tr.type == 1 else "fire", id=tr.id,
-                              dist=round(distance_m(tr.filt, tr.p1m) / 5) * 5)
+                    last_vehicle = dict(vehicle="ambulance" if tr.type == 1 else "fire", id=tr.id)
+                    ev = dict(last_vehicle, level=shown_level,
+                              dist=max(5, round(distance_m(tr.filt, tr.p1m) / 5) * 5))
+                else:
+                    ev = dict(last_vehicle, level=SAFE, dist=0)
                 report(ev)
             if popup:
                 shown = level if live else SAFE
