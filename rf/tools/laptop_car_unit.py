@@ -70,8 +70,11 @@ async def main():
         fh = out.open("w", newline=""); writer = csv.writer(fh)
         writer.writerow(["host_s", "kind", "ms", "type", "id", "f1", "f2", "f3", "f4", "f5", "f6", "f7", "f8"])
 
+    heard = [time.monotonic()]     # last time ANY advertisement arrived (for the scanner watchdog)
+
     def on_adv(device, adv):
         nonlocal packets
+        heard[0] = time.monotonic()
         now = time.monotonic() - t0
         name = adv.local_name or device.name
         if device.address not in seen:
@@ -111,6 +114,18 @@ async def main():
     try:
         while True:
             await asyncio.sleep(1 / CFG["DECIDE_HZ"])
+            if time.monotonic() - heard[0] > 12:
+                # Windows sometimes stops delivering advertisements (e.g. after a phone connects to the laptop):
+                # restart the scan instead of sitting deaf.
+                print("\n(bluetooth scan went quiet - restarting it)")
+                try:
+                    await scanner.stop()
+                except Exception:
+                    pass
+                await asyncio.sleep(0.5)
+                scanner = BleakScanner(detection_callback=on_adv, scanning_mode="active")
+                await scanner.start()
+                heard[0] = time.monotonic()
             now = time.monotonic() - t0
             level, tr = tracker.worst(now)
             live = tr is not None and now - tr.last_t < CFG["LOST_S"]
